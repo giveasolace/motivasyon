@@ -1,4 +1,4 @@
-const CACHE = 'motive-v11';
+const CACHE = 'motive-v12';
 const FILES = ['./', 'index.html', 'manifest.webmanifest', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
 
 self.addEventListener('install', e => {
@@ -58,7 +58,12 @@ function buildMessages(s) {
     if (d >= -1 && d <= 8) {
       const at = k.slice(11), nagInfo = s.nag || {}, mins = x => { const [a, b] = x.split(':').map(Number); return a * 60 + b; };
       // ısrarcı olanlar: kaçıncı tekrar olduğuna göre sertleşen tek bildirim
-      const nags = s.rem[k].filter(x => nagInfo[x]).map(x => ({ x, lvl: Math.max(1, Math.floor((mins(at) - mins(nagInfo[x].at)) / nagInfo[x].every) + 1) }));
+      // su: ilerlemeyi söyleyen ayrı ısrar
+      for (const x of s.rem[k].filter(x => nagInfo[x] && nagInfo[x].water)) {
+        const h = (s.habits || []).find(h => h.n === x && h.g);
+        if (h && !(s.date === t && h.d)) out.push(waterNag(h, s.date === t ? h.a || 0 : 0, Math.max(1, Math.floor((mins(at) - mins(nagInfo[x].at)) / nagInfo[x].every) + 1), s.tone || 'brutal', now.getDate() * 24 + now.getHours(), k));
+      }
+      const nags = s.rem[k].filter(x => nagInfo[x] && !nagInfo[x].water).map(x => ({ x, lvl: Math.max(1, Math.floor((mins(at) - mins(nagInfo[x].at)) / nagInfo[x].every) + 1) }));
       if (nags.length) out.push(nagMessage(nags, s.tone || 'brutal', at, now.getDate() * 24 + now.getHours(), k));
       const list = s.rem[k].filter(x => !nagInfo[x]);
       if (list.length) out.push({ title: `⏰ ${at} · ${list[0]}`, body: list.length > 1 ? `Ayrıca: ${list.slice(1).join(', ')}. Bitirince işaretle, +10 XP 💪` : pick(['Zamanı geldi! Bitirince işaretle, +10 XP 💪', 'Şimdi tam sırası. Ertelemek yok 🚀', 'Hatırlattım 🙂 Yaptıysan işaretle, seriyi büyüt 🔥'], mi + list[0].length), url: './', tag: 'rem-' + k });
@@ -160,6 +165,24 @@ function nagMessage(items, tone, at, seed, key) {
   const others = items.filter(x => x !== main).map(x => `«${x.x}»`);
   if (others.length) body += ` Ayrıca ${others.join(', ')} de bekliyor.`;
   return { title, body: body + T.end, url: './', tag: 'nag-' + key };
+}
+
+function waterNag(h, a, lvl, tone, seed, key) {
+  const left = Math.max(1, Math.ceil((h.g - a) / 250)), p = `${L(a)} / ${L(h.g)}`;
+  const B = [
+    [`💧 Su vakti · ${p}`, ['Bir bardak iç, 30 saniye sürer.', 'Şişeyi yanına al, yudum yudum.']],
+    [`👀 Su hâlâ ${p}`, [`${left} bardak kaldı lan. Şişeyi yanına al.`, 'İki saattir bir yudum mu içmedin?']],
+    [`😤 Oğlum su iç! (${p})`, [`Böbreklerin sana küsecek. ${left} bardak kaldı.`, 'Baş ağrısı, yorgunluk… sebebi belli. İç şunu.']],
+    [`🤬 ${lvl}. kez: SU amk`, [`Gün bitiyor, ${p}'de kaldın. Kalk bir şişe dik.`, `${left} bardak. Bahane yok. Şimdi.`]],
+  ];
+  const K = [
+    [`💧 Su vakti · ${p}`, ['Bir bardak iç 🙂', 'Yudum yudum, hadi 💧']],
+    [`💧 Su: ${p}`, [`${left} bardak kaldı, devam 💪`, 'Bir bardak daha?']],
+    [`🙃 Suyu unutma (${p})`, [`${left} bardak kaldı kanka.`, 'Şişeyi yanına al 🙂']],
+    [`🙏 ${lvl}. hatırlatma: su`, [`Gün bitmeden ${left} bardak 🙂`]],
+  ];
+  const [title, bodies] = (tone === 'kanka' ? K : B)[Math.min(lvl, 4) - 1];
+  return { title, body: pick(bodies, seed) + (tone === 'kanka' ? ' İçince +bardak’a bas.' : ' İçince +bardak’a bas, susarım.'), url: './?tab=habits', tag: 'nagw-' + key };
 }
 
 function nudgeMessage(s, now, t) {

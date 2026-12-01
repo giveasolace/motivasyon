@@ -749,10 +749,14 @@ function reminders(){
   for(const x of S.tasks) if(x.at && !x.done && !x.hid && x.day>=t) for(const k of series(x.day, x.at, x.nag)) add(k, x.text);
   for(let i=0;i<8;i++){ const d=addDays(new Date(),i), k=dkey(d);
     for(const r of S.routines) if(r.at && routineOn(r,d) && !S.rskip[r.id+':'+k] && !S.tasks.some(x=>x.rid===r.id && x.day===k)) for(const kk of series(k, r.at, r.nag)) add(kk, r.text); }
+  // su gibi miktarlı alışkanlıklar: hedef dolana kadar 2 saatte bir (10:00–22:00)
+  for(const h of goodHabits()) if(h.goal && h.nag) for(let i=0;i<NAG_DAYS;i++){ const k=dkey(addDays(new Date(),i));
+    if(h.days[k] || S.rskip['h'+h.id+':'+k]) continue; for(const kk of nagKeys(k, h.nagFrom||'10:00', h.nag)) if(kk.slice(11)<='22:00') add(kk, h.name); }
   return out;
 }
 function nagInfo(){ const o={}; for(const r of S.routines) if(r.nag && r.at) o[r.text]={at:r.at, every:r.nag};
-  for(const x of S.tasks) if(x.nag && x.at && !x.done) o[x.text]={at:x.at, every:x.nag}; return o; }
+  for(const x of S.tasks) if(x.nag && x.at && !x.done) o[x.text]={at:x.at, every:x.nag};
+  for(const h of goodHabits()) if(h.goal && h.nag) o[h.name]={at:h.nagFrom||'10:00', every:h.nag, water:1}; return o; }
 const prefs = () => ({sum:S.notif.sum, morn:S.notif.morn, mid:S.notif.mid, on:S.notif.on, pr:S.notif.pr||{}, nudge:nudgeHours(),
   pt:[...new Set([...prayerPushTimes(), ...Object.keys(reminders())])].sort().slice(0,300)});
 const pushOK = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
@@ -1051,7 +1055,7 @@ function renderHabits(){
     if(h.goal){ const a=wAmt(h), pct=Math.min(100,a/h.goal*100);
       return `<div class="habit" data-id="${h.id}">
       <div class="hhead">
-        <div class="hname">${esc(h.name)}<div class="streak">💧 <b>${lt(a)}</b> / ${lt(h.goal)}${a>=h.goal?' ✓':` · ${Math.ceil((h.goal-a)/GLASS)} bardak kaldı`} · ${st?`🔥 ${st} gün seri`:'seri yok'}</div></div>
+        <div class="hname">${esc(h.name)}<div class="streak">💧 <b>${lt(a)}</b> / ${lt(h.goal)}${a>=h.goal?' ✓':` · ${Math.ceil((h.goal-a)/GLASS)} bardak kaldı`} · ${st?`🔥 ${st} gün seri`:'seri yok'}<br><span data-a="wnag" style="color:${h.nag?'var(--accent)':'var(--muted)'};font-weight:700">${h.nag?'😤 Dolana kadar 2 saatte bir ısrar':'Israr kapalı (açmak için dokun)'}</span></div></div>
         <button class="x" data-a="del" aria-label="Sil">×</button>
       </div><div class="wbar ${a>=h.goal?'full':''}"><i style="width:${pct}%"></i></div>
       <div class="wbtns"><button data-a="w" data-ml="${GLASS}">🥛 +1 bardak</button><button data-a="w" data-ml="${BOTTLE}">🍶 +1,5 L şişe</button><button class="minus" data-a="w" data-ml="-1" aria-label="Geri al">↩</button></div>
@@ -1066,7 +1070,7 @@ function renderHabits(){
 }
 $('#habitForm').onsubmit = e => {
   e.preventDefault(); const v=$('#habitIn').value.trim(); if(!v) return;
-  S.habits.push(Object.assign({id:uid(), name:v, days:{}, best:0}, isWater(v)?{goal:goalFromName(v), amt:{}}:{})); $('#habitIn').value=''; materializeRoutines(); renderHabits(); refreshLists();
+  S.habits.push(Object.assign({id:uid(), name:v, days:{}, best:0}, isWater(v)?{goal:goalFromName(v), amt:{}, nag:120, nagFrom:'10:00'}:{})); $('#habitIn').value=''; materializeRoutines(); renderHabits(); refreshLists();
 };
 $('#avoidForm').onsubmit = e => {
   e.preventDefault(); const v=$('#avoidIn').value.trim(); if(!v) return;
@@ -1078,6 +1082,7 @@ $('#habitList').onclick = $('#avoidList').onclick = e => {
   if(b.dataset.a==='del'){ if(confirm(`"${h.name}" silinsin mi?`)){ S.habits=S.habits.filter(x=>x!==h); materializeRoutines(); renderHabits(); refreshLists(); } return; }
   if(b.dataset.a==='slip') return toggleSlip(h);
   if(b.dataset.a==='w') return addWater(h, +b.dataset.ml, b);
+  if(b.dataset.a==='wnag'){ if(h.nag) delete h.nag; else { h.nag=120; h.nagFrom='10:00'; } save(); renderHabits(); return toast(h.nag?'😤 Su dolana kadar 2 saatte bir':'Su ısrarı kapalı'); }
   toggleHabit(h, b);
 };
 function toggleSlip(h){
@@ -1241,6 +1246,7 @@ function renderAll(){ renderTop(); showQuote(); renderTasks(); renderHabits(); r
 // geçmiş: 30 günden eski tamamlanmış görevleri temizle
 const cut = dkey(addDays(new Date(),-30)); S.tasks = S.tasks.filter(t=>!t.done || t.doneOn>=cut); save();
 if(!S.waterV){ for(const h of S.habits) if(h.kind!=='avoid' && !h.goal && isWater(h.name)){ h.goal=goalFromName(h.name); h.amt ||= {}; if(h.days[dkey()]) h.amt[dkey()]=h.goal; } S.waterV=1; save(); }
+if(!S.waterNagV){ for(const h of S.habits) if(h.goal && !h.nag){ h.nag=120; h.nagFrom='10:00'; } S.waterNagV=1; save(); }
 if(!S.notif.v3){ // kullanıcının istediği ısrarcı günlük hatırlatmalar (bir kez)
   const want=[['07:30','Spor çantanı hazırla'],['09:00','Kreatin iç'],['09:00','Vitaminlerini iç']]; let n=0;
   for(const [at,text] of want) if(!S.routines.some(r=>r.text.toLocaleLowerCase('tr')===text.toLocaleLowerCase('tr'))){ S.routines.push({id:uid(), text, wd:[], on:true, at, nag:60}); n++; }
