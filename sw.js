@@ -1,4 +1,4 @@
-const CACHE = 'motive-v8';
+const CACHE = 'motive-v9';
 const FILES = ['./', 'index.html', 'manifest.webmanifest', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
 
 self.addEventListener('install', e => {
@@ -21,28 +21,130 @@ self.addEventListener('fetch', e => {
 
 // ---------- Push bildirimleri ----------
 // Sunucu boş (payload'sız) push gönderir; mesajı uygulamanın IndexedDB'ye yazdığı özetten burada kurarız.
-function readSnap() {
+function kv(key, val) { // val verilirse yazar, yoksa okur
   return new Promise(res => {
     const r = indexedDB.open('motive', 1);
     r.onupgradeneeded = () => r.result.createObjectStore('kv');
     r.onerror = () => res(null);
     r.onsuccess = () => {
       try {
-        const g = r.result.transaction('kv').objectStore('kv').get('snap');
-        g.onsuccess = () => res(g.result || null);
+        const st = r.result.transaction('kv', val === undefined ? 'readonly' : 'readwrite').objectStore('kv');
+        const g = val === undefined ? st.get(key) : st.put(val, key);
+        g.onsuccess = () => res(val === undefined ? g.result || null : true);
         g.onerror = () => res(null);
       } catch (e) { res(null); }
     };
   });
 }
+const readSnap = () => kv('snap');
 const pad = n => String(n).padStart(2, '0');
 const dkey = d => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
 
-function buildMessage(s) {
-  const now = new Date(), h = now.getHours(), t = dkey(now);
-  if (s && s.testAt && Date.now() - s.testAt < 5 * 60 * 1000)
-    return { title: '✅ Bildirimler çalışıyor!', body: 'Seçtiğin saatlerde burada olacağım 💪', url: './' };
+const pick = (a, seed) => a[Math.abs(seed) % a.length];
+function quoteOf(s, seed) {
+  const q = s && s.quotes && s.quotes.length ? pick(s.quotes, seed) : null;
+  return q ? `“${q[0]}”${q[1] && q[1] !== '—' ? ' — ' + q[1] : ''}` : '';
+}
 
+// Bu push neden geldi? Saatli hatırlatma, namaz, dürtme ve saatlik bildirimlerden zamanı gelenlerin hepsi.
+function buildMessages(s) {
+  const now = new Date(), h = now.getHours(), mi = now.getMinutes(), t = dkey(now), out = [];
+  if (s && s.testAt && Date.now() - s.testAt < 5 * 60 * 1000)
+    return [{ title: '✅ Bildirimler çalışıyor!', body: 'Seçtiğin saatlerde burada olacağım 💪', url: './', tag: 'test' }];
+
+  // saatli görev/rutin hatırlatmaları (son 8 dakikada saati gelenler)
+  if (s && s.rem) for (const k in s.rem) {
+    const d = (now - new Date(k + ':00')) / 60000;
+    if (d >= -1 && d <= 8) {
+      const list = s.rem[k], at = k.slice(11);
+      out.push({ title: `⏰ ${at} · ${list[0]}`, body: list.length > 1 ? `Ayrıca: ${list.slice(1).join(', ')}. Bitirince işaretle, +10 XP 💪` : pick(['Zamanı geldi! Bitirince işaretle, +10 XP 💪', 'Şimdi tam sırası. Ertelemek yok 🚀', 'Hatırlattım 🙂 Yaptıysan işaretle, seriyi büyüt 🔥'], mi + list[0].length), url: './', tag: 'rem-' + k });
+    }
+  }
+  const p = prayerMessage(s, now, t);
+  if (p) out.push(p);
+  const n = (s && s.notif) || {};
+  if (mi < 10 && Array.isArray(n.nudge) && n.nudge.includes(h)) out.push(nudgeMessage(s, now, t));
+  if (mi < 10 && ['morn', 'mid', 'sum'].some(k => n.on && n.on[k] && n[k] === h)) out.push(buildMessage(s));
+  return out.length ? out : [buildMessage(s)];
+}
+
+// ---------- Kişisel dürtme motoru ----------
+// Alışkanlığın adına göre soru sorar ("Spor yaptın mı bugün?"), aynı hedefi/mesajı art arda tekrarlamaz.
+const CATS = [
+  { re: /spor|koş|yürü|gym|fitness|antrenman|egzersiz|şınav|mekik|bisiklet|yüzme|pilates|yoga|ağırlık|kardiyo/i,
+    t: ['🏃 Spor yaptın mı bugün?', '👟 Hadi kalk, hareket zamanı!', '💪 Bugün spor var, unutmadın değil mi?', '🔥 Kaslar seni bekliyor'],
+    b: ['Ayakkabıları giy, 20 dakika bile yeter.', 'Bitince kendini çok daha iyi hissedeceksin. Söz.', 'Bahane yok: 10 şınav + 10 mekikle başla, gerisi gelir.', 'Hareket = enerji. Yaptıysan işaretle, serin büyüsün.'] },
+  { re: /kitap|okuma|\boku\b|sayfa/i,
+    t: ['📖 Bugün kitap okudun mu?', '📚 Kitabın seni bekliyor', '📖 10 sayfa, 10 dakika?'],
+    b: ['10 sayfa bile sayılır. Telefonu bırak, kitabı al 🙂', 'Her sayfa seni dünden biraz daha ileri taşır.', 'Ekran yerine birkaç sayfa: zihnin dinlensin.'] },
+  { re: /\bsu\b|su iç|litre/i,
+    t: ['💧 Su içtin mi?', '💧 Bir bardak su molası'],
+    b: ['Şimdi bir bardak iç, beynin teşekkür edecek.', 'Yorgunluğun yarısı susuzluktan. Hadi bir bardak!'] },
+  { re: /kur'?an|kuran|zikir|tesbih|cüz|tefsir|hadis|dua/i,
+    t: ["📿 Bugün Kur'an okudun mu?", '🤲 Biraz manevi mola?'],
+    b: ['Birkaç sayfa bile kalbe huzur verir.', "“Kalpler ancak Allah'ı anmakla huzur bulur.” (Ra'd, 28)"] },
+  { re: /meditasyon|nefes|şükür|günlük yaz|journal/i,
+    t: ['🧘 5 dakika kendine?', '🧘 Nefes molası'],
+    b: ['Gözlerini kapat, 10 derin nefes. Hepsi bu.', 'Zihnini topla, günün geri kalanı daha kolay akar.'] },
+  { re: /ingilizce|almanca|arapça|\bdil\b|kelime|duolingo|english/i,
+    t: ['🗣️ Bugün dil çalıştın mı?', '🧠 10 yeni kelime?'],
+    b: ['Günde 15 dakika, bir yılda koca bir fark.', 'Baykuş bile seni bekliyor 🦉 Kısa bir ders yeter.'] },
+  { re: /ders|çalış|ödev|sınav|kurs|proje|kod/i,
+    t: ['🎯 Bugün çalıştın mı?', '📚 Çalışma zamanı'],
+    b: ['Bir pomodoro aç, 25 dakika sadece buna odaklan 🍅', 'Küçük ama her gün. Başarının sırrı bu.'] },
+  { re: /uyku|erken yat|erken kalk/i,
+    t: ['😴 Uyku düzeni unutulmasın'],
+    b: ['Ekranı erken kapat, yarın enerjik uyan.'] },
+];
+const catOf = n => CATS.find(c => c.re.test(n));
+const streakTxt = s => s >= 7 ? ` ${s} günlük efsane serin var 🔥 Bugün ${s + 1} olsun!` : s > 0 ? ` ${s} günlük serin var, bugün ${s + 1} olsun 🔥` : '';
+
+function habitMsg(h, seed, hour, fresh) {
+  const c = catOf(h.n);
+  const title = c ? pick(c.t, seed) : pick([`🔥 «${h.n}» bugün yapıldı mı?`, `⏳ «${h.n}» hâlâ bekliyor`, `💪 «${h.n}» için 5 dakikan var mı?`], seed);
+  let body = c ? pick(c.b, seed + 1) : pick(['Yaptıysan işaretle, yapmadıysan tam zamanı.', 'Küçük bir adım bile seriyi korur.', 'Şimdi yaparsan akşam rahat edersin.'], seed + 1);
+  if (!fresh) body = 'Bugün uygulamayı hiç açmadın. ' + body;
+  else if (hour >= 20) body = 'Gün bitmeden: ' + body;
+  return { title, body: body + streakTxt(h.s), url: './?tab=habits' };
+}
+
+function nudgeMessage(s, now, t) {
+  const h = now.getHours(), seed = now.getDate() * 24 + h, fresh = !!(s && s.date === t);
+  const last = (s && s._last) || {};
+  const habits = (s && s.habits) || [];
+  const cands = [];
+  // yapılmamış iyi alışkanlıklar (uygulama açılmadıysa tümü "yapılmamış" sayılır)
+  for (const x of habits) if (x.k === 'good' && (!fresh || !x.d)) cands.push({ id: 'h:' + x.n, w: 3 + Math.min(x.s, 10) / 5, m: () => habitMsg(x, seed, h, fresh) });
+  if (fresh) for (const [i, x] of (s.pend || []).entries()) cands.push({ id: 't:' + x, w: i ? 1.5 : 2.5, m: () => ({
+    title: pick([`📝 «${x}» hâlâ bekliyor`, `🎯 Sıradaki iş: ${x}`, `⏱️ «${x}» için 25 dakika?`], seed),
+    body: pick(['Bir pomodoro aç, bitir, rahatla 🍅', 'Başlamak işin yarısı. Hadi!', 'Bitince +10 XP. Erteleme, şimdi hallet 💪'], seed + 1) + (s.done ? ` Bugün ${s.done} iş bitirdin bile 👏` : ''),
+    url: './' }) });
+  // kaçamaklar: akşam, henüz "temiz" işaretlenmediyse
+  if (h >= 19) for (const x of habits) if (x.k === 'avoid' && (!fresh || !x.d)) cands.push({ id: 'a:' + x.n, w: 4, m: () => ({
+    title: pick([`🛡️ «${x.n}»: bugün temiz mi?`, `🚫 «${x.n}» ile aran nasıl bugün?`], seed),
+    body: x.s ? `${x.s} temiz günün var! Uzak durduysan işaretle, seri ${x.s + 1} olsun.` : 'Uzak durduysan “temiz” işaretle 💪 Her temiz gün bir zafer.',
+    url: './?tab=habits' }) });
+
+  let m;
+  // son 3 dürtmede sorulanları atla, kalanlardan en önemliyi seç (küçük bir rastgelelikle): sırayla hepsini sorar
+  const recent = Array.isArray(last.ids) ? last.ids : [];
+  let pool = cands.filter(c => !recent.slice(0, 3).includes(c.id));
+  if (!pool.length) pool = cands.filter(c => c.id !== recent[0]);
+  if (!pool.length) pool = cands;
+  if (pool.length) {
+    const c = pool.map((c, i) => ({ c, v: c.w + ((seed + i * 5) % 3) * 0.4 })).sort((a, b) => b.v - a.v)[0].c;
+    m = c.m(); m.id = c.id;
+  }
+  else if (!fresh) m = { title: pick(['👋 Bugün seni görmedim', '🌱 Küçük bir adım?'], seed), body: 'Uygulamayı aç, bugün için tek bir hedef koy. Küçük adım, büyük seri.', url: './' };
+  else if (s.total) m = { title: pick(['🌟 Bugün full!', '🏆 Hepsi tamam!', '🎉 Bugün harikasın'], seed),
+    body: `Tüm işler bitti.${s.xpLeft ? ` Bir sonraki seviyeye ${s.xpLeft} XP kaldı.` : ''} ${quoteOf(s, seed)}`.trim(), url: './' };
+  else m = { title: '📅 Bugün plan boş', body: 'Bugün için 1 hedef koy, sonra beni bekle 😉 ' + quoteOf(s, seed), url: './?tab=plan' };
+  m.tag = 'nudge';
+  return m;
+}
+
+function prayerMessage(s, now, t) {
+  const h = now.getHours();
   // Namaz: vakit girdi / vakit çıkmadan hatırlatma
   const pr = s && s.notif && s.notif.pr;
   if (s && s.pon && s.pdays && pr && (pr.on || pr.pre) && s.pdays[t]) {
@@ -51,16 +153,20 @@ function buildMessage(s) {
     const PN = [['sabah', 'Sabah', 'imsak', 'gunes'], ['ogle', 'Öğle', 'ogle', 'ikindi'], ['ikindi', 'İkindi', 'ikindi', 'aksam'], ['aksam', 'Akşam', 'aksam', 'yatsi'], ['yatsi', 'Yatsı', 'yatsi', null]];
     if (pr.on) for (const [, l, st, en] of PN) {
       const d = m - hmm(v[st]);
-      if (d >= 0 && d <= 7) return { title: `🕌 ${l} vakti girdi`, body: `${v[st]}${en ? ' – ' + v[en] : ''} · ${s.pstreak ? `5 vakit serin ${s.pstreak} gün, bozma 💪` : 'Haydi, vaktinde kılalım 🤲'}`, url: './' };
+      if (d >= -1 && d <= 7) return { tag: 'pr', title: `🕌 ${l} vakti girdi`, body: `${v[st]}${en ? ' – ' + v[en] : ''} · ${s.pstreak ? `5 vakit serin ${s.pstreak} gün, bozma 💪` : 'Haydi, vaktinde kılalım 🤲'}`, url: './' };
     }
     if (pr.pre) for (const [k, l, , en] of PN) {
       if (!en) continue; const left = hmm(v[en]) - m;
       if (left >= 22 && left <= 38) return done.includes(k)
-        ? { title: `✅ ${l} namazını kıldın`, body: 'Allah kabul etsin 🌿', url: './' }
-        : { title: `⏰ ${l} vaktinin çıkmasına ${left} dk`, body: 'Henüz işaretlemedin. Kıldıysan işaretle, kılmadıysan tam zamanı 🤲', url: './' };
+        ? { tag: 'pr', title: `✅ ${l} namazını kıldın`, body: 'Allah kabul etsin 🌿', url: './' }
+        : { tag: 'pr', title: `⏰ ${l} vaktinin çıkmasına ${left} dk`, body: 'Henüz işaretlemedin. Kıldıysan işaretle, kılmadıysan tam zamanı 🤲', url: './' };
     }
   }
+  return null;
+}
 
+function buildMessage(s) {
+  const now = new Date(), h = now.getHours(), t = dkey(now);
   const n = (s && s.notif) || { sum: 22, morn: 9, mid: 16, on: { sum: true, morn: true, mid: true } };
   const types = ['morn', 'mid', 'sum'].filter(k => n.on && n.on[k]);
   const type = types.find(k => n[k] === h) || types.filter(k => n[k] <= h).sort((a, b) => n[b] - n[a])[0] || 'sum';
@@ -72,10 +178,12 @@ function buildMessage(s) {
     else if (s) { const p = (s.plan && s.plan[t]) || { n: 0, r: [], first: '' }; cnt = p.n + p.r.length + (s.carry || 0); first = p.first || p.r[0] || ''; }
     return {
       title: '☀️ Günaydın!',
-      body: cnt ? `Bugün ${cnt} işin var${first ? ', ilki: ' + first : ''}. Hadi başlayalım!` : 'Bugün için plan yok. 1 dakikada günü planla 📅',
-      url: './'
+      body: (cnt ? `Bugün ${cnt} işin var${first ? ', ilki: ' + first : ''}. Hadi başlayalım!` : 'Bugün için plan yok. 1 dakikada günü planla 📅')
+        + (s && s.habits && s.habits.some(x => x.k === 'good') ? '\n🔥 Bugün: ' + s.habits.filter(x => x.k === 'good').map(x => x.n).join(', ') : '') + (quoteOf(s, now.getDate()) ? '\n' + quoteOf(s, now.getDate()) : ''),
+      url: './', tag: 'motive'
     };
   }
+  if (type === 'mid' && s && s.habits) return nudgeMessage(s, now, t);
   if (type === 'mid') {
     if (!s || !s.hTotal) {
       const left = fresh ? s.total - s.done : 0;
@@ -91,9 +199,11 @@ function buildMessage(s) {
 }
 
 self.addEventListener('push', e => {
-  e.waitUntil(readSnap().then(s => {
-    const m = buildMessage(s);
-    return self.registration.showNotification(m.title, { body: m.body, icon: 'icon-192.png', badge: 'icon-192.png', tag: 'motive', data: { url: m.url } });
+  e.waitUntil(Promise.all([readSnap(), kv('lastNudge')]).then(([s, last]) => {
+    if (s) s._last = last || {};
+    const ms = buildMessages(s), n = ms.find(m => m.tag === 'nudge');
+    return Promise.all([n ? kv('lastNudge', { ids: [n.id || '', ...((s && s._last && s._last.ids) || [])].slice(0, 5), title: n.title, at: Date.now() }) : null, ...ms.map(m =>
+      self.registration.showNotification(m.title, { body: m.body, icon: 'icon-192.png', badge: 'icon-192.png', tag: m.tag || 'motive', data: { url: m.url } }))]);
   }));
 });
 
@@ -104,6 +214,7 @@ self.addEventListener('notificationclick', e => {
     if (cs.length) {
       const c = cs[0];
       if (url.includes('ozet')) c.postMessage('ozet');
+      const tab = new URL(url).searchParams.get('tab'); if (tab) c.postMessage('tab:' + tab);
       return c.focus();
     }
     return self.clients.openWindow(url);

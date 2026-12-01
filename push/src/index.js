@@ -2,7 +2,7 @@
 // - POST /subscribe   {sub, prefs}  → aboneliği KV'ye kaydeder / günceller
 // - POST /unsubscribe {endpoint}    → siler
 // - POST /test        {endpoint}    → hemen bir push gönderir
-// - cron (her saat başı) → İstanbul saatine göre zamanı gelen aboneliklere push gönderir
+// - cron (5 dakikada bir) → İstanbul saatine göre zamanı gelen aboneliklere push gönderir
 // Push'lar payload'sızdır; bildirim metnini telefondaki service worker kendi verisinden kurar.
 
 const ORIGINS = ['https://giveasolace.github.io', 'http://localhost:8765'];
@@ -81,6 +81,7 @@ export function isDue(p, h, day, mi = 0, keys = []) {
   const top = mi < 5; // saat başı bildirimleri sadece saatin ilk tetiklemesinde
   if (p.app === 'cuzdan') return top && p.hour === h && (p.dates || []).includes(day);
   if (top && ['sum', 'morn', 'mid'].some(t => p.on?.[t] && p[t] === h)) return true;
+  if (top && Array.isArray(p.nudge) && p.nudge.includes(h)) return true;
   return Array.isArray(p.pt) && p.pt.some(x => keys.includes(x));
 }
 function windowKeys(local) { // local: İstanbul saatine kaydırılmış Date (UTC alanları yerel saati gösterir)
@@ -127,7 +128,8 @@ export default {
       const prefs = p.app === 'cuzdan'
         ? { app: 'cuzdan', hour: hour(p.hour) ?? 10, dates: (Array.isArray(p.dates) ? p.dates : []).filter(d => /^\d{4}-\d{2}-\d{2}$/.test(d)).slice(0, 120) }
         : { sum: hour(p.sum) ?? 22, morn: hour(p.morn) ?? 9, mid: hour(p.mid) ?? 16, on: { sum: !!p.on?.sum, morn: !!p.on?.morn, mid: !!p.on?.mid },
-            pt: (Array.isArray(p.pt) ? p.pt : []).filter(x => /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(x)).slice(0, 120) };
+            nudge: [...new Set((Array.isArray(p.nudge) ? p.nudge : []).filter(x => hour(x) !== null))].slice(0, 12),
+            pt: (Array.isArray(p.pt) ? p.pt : []).filter(x => /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(x)).slice(0, 300) };
       await env.SUBS.put(await keyOf(sub.endpoint), JSON.stringify({ sub: { endpoint: sub.endpoint, keys: sub.keys }, prefs, at: Date.now() }));
       return json({ ok: true }, 200, o);
     }

@@ -58,6 +58,9 @@ h2{font-size:17px;margin:22px 0 10px}
 .add input{flex:1;min-width:0;border:1px solid var(--line);background:var(--card);border-radius:14px;padding:13px 14px;font-size:16px;outline:none}
 .add input:focus{border-color:var(--accent)}
 .add button{background:var(--accent);color:#fff;border-radius:14px;padding:0 18px;font-weight:700;font-size:22px}
+.add input.at{flex:0 0 86px;padding:13px 6px;font-size:15px;color:var(--muted);text-align:center}
+.add input.at.has{color:var(--accent);font-weight:700}
+.attag{font-size:12px;color:var(--accent);font-weight:700;margin-right:6px;font-variant-numeric:tabular-nums}
 
 .row{display:flex;align-items:center;gap:12px;padding:14px 14px;border-bottom:1px solid var(--line)}
 .row:last-child{border-bottom:0}
@@ -239,7 +242,7 @@ canvas#fx{position:fixed;inset:0;pointer-events:none;z-index:25;width:100%;heigh
     <div class="prayer" id="prayerBox"></div>
     <h1 id="greet">Bugün</h1>
     <p class="sub" id="todaySub"></p>
-    <form class="add" id="taskForm"><input id="taskIn" placeholder="Bugün ne yapacaksın?" autocomplete="off" enterkeyhint="done"><button aria-label="Ekle">+</button></form>
+    <form class="add" id="taskForm"><input id="taskIn" placeholder="Bugün ne yapacaksın? (örn. 15:30 doktor)" autocomplete="off" enterkeyhint="done"><input type="time" class="at" id="taskAt" aria-label="Hatırlatma saati"><button aria-label="Ekle">+</button></form>
     <div class="card" id="taskList"></div>
   </section>
 
@@ -249,7 +252,7 @@ canvas#fx{position:fixed;inset:0;pointer-events:none;z-index:25;width:100%;heigh
     <p class="sub">Günü seç, görevlerini önceden planla.</p>
     <div class="card cal"><div class="calhead"><button id="calPrev" aria-label="Önceki ay">‹</button><b id="calTitle"></b><button id="calNext" aria-label="Sonraki ay">›</button></div><div class="calgrid" id="calGrid"></div></div>
     <h2 id="selTitle"></h2>
-    <form class="add" id="planForm"><input id="planIn" placeholder="Bu güne görev ekle" autocomplete="off" enterkeyhint="done"><button aria-label="Ekle">+</button></form>
+    <form class="add" id="planForm"><input id="planIn" placeholder="Bu güne görev ekle" autocomplete="off" enterkeyhint="done"><input type="time" class="at" id="planAt" aria-label="Hatırlatma saati"><button aria-label="Ekle">+</button></form>
     <div class="card" id="planList"></div>
   </section>
 
@@ -431,11 +434,13 @@ const defaults = () => ({
   spent:0, freezes:0, frozen:{}, freezeChecked:null,
   prayer:{on:true, city:'577', ilce:'9930', place:'Van', days:{}, done:{}},
   routines:[], rskip:{}, sumShown:null, testAt:0,
-  notif:{sum:22, morn:9, mid:16, on:{sum:true, morn:true, mid:true}, subscribed:false},
+  notif:{sum:22, morn:9, mid:16, on:{sum:true, morn:true, mid:true}, subscribed:false, pr:{on:true, pre:true}, nudge:'normal', v2:1},
   focus:{work:25,brk:5}, timer:{mode:'work',running:false,endAt:0,left:25*60}, q:0
 });
 let S;
 try { S = Object.assign(defaults(), JSON.parse(localStorage.getItem(KEY)||'{}')); } catch(e){ S = defaults(); }
+// eski kayıtlar: namaz bildirimleri ve dürtmeler varsayılan açık gelsin (bir kez)
+if(!S.notif.v2){ if(!S.notif.pr || (!S.notif.pr.on && !S.notif.pr.pre)) S.notif.pr={on:true, pre:true}; S.notif.nudge ||= 'normal'; S.notif.v2 = 1; }
 const save = () => { try{ localStorage.setItem(KEY, JSON.stringify(S)); }catch(e){} queueSnap(); };
 var snapT; function queueSnap(){ clearTimeout(snapT); snapT=setTimeout(writeSnap,300); }
 
@@ -491,13 +496,13 @@ const isAuto = x => !!(x.rid || x.hid);
 const isAvoid = id => { const h=S.habits.find(h=>h.id===id); return !!(h && h.kind==='avoid'); };
 const goodHabits = () => S.habits.filter(h=>h.kind!=='avoid');
 const avoids = () => S.habits.filter(h=>h.kind==='avoid');
-const sortT = (a,b)=>(a.done-b.done)||((isAuto(a)?1:0)-(isAuto(b)?1:0))||(a.created-b.created);
+const sortT = (a,b)=>(a.done-b.done)||((a.at||'99').localeCompare(b.at||'99'))||((isAuto(a)?1:0)-(isAuto(b)?1:0))||(a.created-b.created);
 function rowHTML(x){
   const late = !x.done && !isAuto(x) && x.day<today();
   const tag = late ? `<span class="tag">${x.day===dkey(addDays(new Date(),-1))?'DÜNDEN':'GECİKMİŞ'}</span>` : '';
   return `<div class="row ${x.done?'done':''}" data-id="${x.id}">
     <button class="chk ${x.done?'on':''}" data-a="tog" aria-label="Tamamla"></button>
-    <div class="t">${x.rid||x.from==='r'?'🔁 ':x.hid?(isAvoid(x.hid)?'🚫 ':'🔥 '):x.from==='h'?'🔥 ':''}${esc(x.text)}${tag}</div>
+    <div class="t">${x.at?`<span class="attag">⏰ ${x.at}</span>`:''}${x.rid||x.from==='r'?'🔁 ':x.hid?(isAvoid(x.hid)?'🚫 ':'🔥 '):x.from==='h'?'🔥 ':''}${esc(x.text)}${tag}</div>
     <button class="x" data-a="del" aria-label="Sil">×</button></div>`;
 }
 function renderTasks(){
@@ -510,10 +515,26 @@ function renderTasks(){
   $('#taskList').innerHTML = list.length ? list.map(rowHTML).join('') : `<div class="empty">Henüz görev yok.<br>Bugün bitireceğin <b>tek bir şey</b> yazarak başla.</div>`;
 }
 function refreshLists(){ renderTasks(); renderPlan(); }
-function addTask(text, day){ S.tasks.push({id:uid(), text, done:false, day, created:Date.now()}); save(); }
+// "15:30 doktor", "doktor 15.30", "saat 9 spor" → {text, at:'HH:MM'}
+function parseAt(v, at){
+  let m = v.match(/^(?:saat\s*)?([01]?\d|2[0-3])[:.]([0-5]\d)\s+(.+)$/i);
+  if(m && !/^(tl|₺|lira|kg|km|gr|dk)\b/i.test(m[3])) return {text:m[3].trim(), at:pad(+m[1])+':'+m[2]};
+  m = v.match(/^saat\s*([01]?\d|2[0-3])\s+(.+)$/i);
+  if(m) return {text:m[2].trim(), at:pad(+m[1])+':00'};
+  m = v.match(/^(.+?)\s+(?:saat\s*)?([01]?\d|2[0-3])[:.]([0-5]\d)$/i);
+  if(m && !/(tl|₺)\s*$/i.test(m[1])) return {text:m[1].trim(), at:pad(+m[2])+':'+m[3]};
+  return {text:v, at:at||''};
+}
+const nowKey = () => { const d=new Date(); return today()+'T'+pad(d.getHours())+':'+pad(d.getMinutes()); };
+function addTask(text, day, at){ const p=parseAt(text, at); const x={id:uid(), text:p.text, done:false, day, created:Date.now()}; if(p.at) x.at=p.at; S.tasks.push(x); save();
+  if(p.at) toast(day+'T'+p.at>nowKey() ? (isOn()?`⏰ ${p.at}'de hatırlatacağım`:`⏰ ${p.at} · hatırlatma için Profil → Bildirimleri aç`) : `${p.at} geçti, hatırlatma olmayacak`);
+  return !!p.at;
+}
+const atVal = id => { const e=$(id); const v=e.value; e.value=''; e.classList.remove('has'); return v; };
+for(const id of ['#taskAt','#planAt']) $(id).oninput = e => e.target.classList.toggle('has', !!e.target.value);
 $('#taskForm').onsubmit = e => {
   e.preventDefault(); const v = $('#taskIn').value.trim(); if(!v) return;
-  addTask(v, today()); $('#taskIn').value=''; refreshLists();
+  addTask(v, today(), atVal('#taskAt')); $('#taskIn').value=''; refreshLists();
 };
 function onTaskClick(e){
   const b = e.target.closest('[data-a]'); if(!b) return;
@@ -559,7 +580,7 @@ function materializeRoutines(){
   S.tasks = S.tasks.filter(x => !x._drop && !(x.rid && !x.done && x.day<t));
   for(const r of S.routines){
     if(!routineOn(r,now) || S.rskip[r.id+':'+t]) continue;
-    if(!S.tasks.some(x=>x.rid===r.id && x.day===t)) S.tasks.push({id:uid(), text:r.text, rid:r.id, done:false, day:t, created:Date.now()});
+    if(!S.tasks.some(x=>x.rid===r.id && x.day===t)) S.tasks.push(Object.assign({id:uid(), text:r.text, rid:r.id, done:false, day:t, created:Date.now()}, r.at?{at:r.at}:{}));
   }
   // kapatılan/silinen rutinlerin bugünkü yapılmamış görevlerini kaldır
   S.tasks = S.tasks.filter(x => !(x.rid && !x.done && x.day===t && !S.routines.some(r=>r.id===x.rid && routineOn(r,now))));
@@ -579,19 +600,19 @@ function syncHabitTasks(){
 }
 let newWd = [];
 function routinesHTML(){
-  return `<p class="sub">Buraya eklediğin görevler seçtiğin günlerde <b>Bugün</b> listene kendiliğinden gelir.</p>
-  <form class="add" id="rForm"><input id="rIn" placeholder="Örn: Mailleri kontrol et" autocomplete="off" enterkeyhint="done"><button aria-label="Ekle">+</button></form>
+  return `<p class="sub">Buraya eklediğin görevler seçtiğin günlerde <b>Bugün</b> listene kendiliğinden gelir. Başına saat yazarsan (08:30 …) o saatte bildirim gelir.</p>
+  <form class="add" id="rForm"><input id="rIn" placeholder="Örn: 08:30 Mailleri kontrol et" autocomplete="off" enterkeyhint="done"><button aria-label="Ekle">+</button></form>
   <div class="chips">${WD_ORDER.map(i=>`<button type="button" data-wd="${i}" class="${newWd.includes(i)?'on':''}">${WD[i]}</button>`).join('')}<span class="chipnote">${newWd.length?wdText(newWd):'Gün seçmezsen: her gün'}</span></div>
   <div class="card">${S.routines.length ? S.routines.map(r=>`<div class="row" data-rid="${r.id}">
      <button class="tgl ${r.on?'on':''}" data-a="ron" aria-label="Aç/Kapat"></button>
-     <div class="t">${esc(r.text)}<div class="streak">${wdText(r.wd)}${r.on?'':' · kapalı'}</div></div>
+     <div class="t">${r.at?`<span class="attag">⏰ ${r.at}</span>`:''}${esc(r.text)}<div class="streak">${wdText(r.wd)}${r.on?'':' · kapalı'}</div></div>
      <button class="x" data-a="rdel" aria-label="Sil">×</button></div>`).join('') : '<div class="empty">Henüz rutin yok.<br>Her gün yaptığın işleri ekle, sen uğraşma.</div>'}</div>`;
 }
 function drawRoutines(){
   const old = $('#rIn') ? $('#rIn').value : '';
   $('#shBody').innerHTML = routinesHTML(); $('#rIn').value = old;
   $('#rForm').onsubmit = e => { e.preventDefault(); const v=$('#rIn').value.trim(); if(!v) return;
-    S.routines.push({id:uid(), text:v, wd:[...newWd], on:true}); newWd=[]; $('#rIn').value='';
+    const pa=parseAt(v); S.routines.push(Object.assign({id:uid(), text:pa.text, wd:[...newWd], on:true}, pa.at?{at:pa.at}:{})); newWd=[]; $('#rIn').value='';
     materializeRoutines(); refreshLists(); drawRoutines(); toast('🔁 Rutin eklendi'); };
 }
 function openRoutines(){ newWd=[]; openSheet('🔁 Rutin görevler', '', routinesClick); drawRoutines(); }
@@ -627,7 +648,7 @@ function renderPlan(){
   const list = (selDay===t ? visibleTasks() : S.tasks.filter(x=>x.day===selDay)).sort(sortT);
   let html = list.map(rowHTML).join('');
   const ghost = (ic,txt) => `<div class="row ghostrow"><span class="chk dash"></span><div class="t">${ic} ${esc(txt)}<span class="tag">OTOMATİK</span></div></div>`;
-  if(selDay>t) html += S.routines.filter(r=>routineOn(r,sd)).map(r=>ghost('🔁',r.text)).join('') + S.habits.map(h=>ghost(h.kind==='avoid'?'🚫':'🔥',h.name)).join('');
+  if(selDay>t) html += S.routines.filter(r=>routineOn(r,sd)).map(r=>ghost('🔁',(r.at?r.at+' · ':'')+r.text)).join('') + S.habits.map(h=>ghost(h.kind==='avoid'?'🚫':'🔥',h.name)).join('');
   $('#planList').innerHTML = html || `<div class="empty">${selDay<t?'Bu gün için kayıt yok.':'Bu güne henüz görev yok.<br>Yukarıdan ekle 👆'}</div>`;
   $('#planForm').style.display = selDay<t ? 'none' : 'flex';
   $('#planIn').placeholder = selDay===t ? 'Bugüne görev ekle' : selDay===tomorrow() ? 'Yarın ne yapacaksın?' : 'Bu güne görev ekle';
@@ -638,7 +659,7 @@ $('#calNext').onclick = () => { calM = new Date(calM.getFullYear(), calM.getMont
 $('#calGrid').onclick = e => { const b=e.target.closest('[data-d]'); if(b) selectDay(b.dataset.d); };
 $('#planForm').onsubmit = e => {
   e.preventDefault(); const v=$('#planIn').value.trim(); if(!v) return;
-  addTask(v, selDay); $('#planIn').value=''; refreshLists(); toast(selDay===today()?'Eklendi':'📅 Plana eklendi');
+  const timed=addTask(v, selDay, atVal('#planAt')); $('#planIn').value=''; refreshLists(); if(!timed) toast(selDay===today()?'Eklendi':'📅 Plana eklendi');
 };
 $('#planList').onclick = onTaskClick;
 
@@ -697,7 +718,18 @@ $('#openSum').onclick = openSummary;
 const PUSH_URL = 'https://motive-push.giveasolace.workers.dev';
 const VAPID_PUBLIC = 'BDMdAzvj94MzI0-fdgNqQo2l1xFBlVZwofnCFR-s7VGeC691tq6rC4GgPykihlS6JHeDCmz10boJzT9p6pbDpck';
 const NT = [['morn','☀️ Sabah planı'],['mid','🔥 Alışkanlık hatırlatma'],['sum','🌙 Günün özeti']];
-const prefs = () => ({sum:S.notif.sum, morn:S.notif.morn, mid:S.notif.mid, on:S.notif.on, pr:S.notif.pr||{}, pt:prayerPushTimes()});
+const NUDGE = {off:[], normal:[11,14,19], sik:[10,12,14,17,19,21]};
+const nudgeHours = () => (NUDGE[S.notif.nudge]||[]).filter(h=>!['morn','mid','sum'].some(k=>S.notif.on[k] && S.notif[k]===h));
+// saatli görev/rutin hatırlatmaları: önümüzdeki 8 gün, {'YYYY-MM-DDTHH:MM': [metin,...]}
+function reminders(){
+  const out={}, nk=nowKey(), add=(k,t)=>{ if(k>nk && !(out[k] ||= []).includes(t)) out[k].push(t); };
+  for(const x of S.tasks) if(x.at && !x.done && !x.hid && x.day>=today()) add(x.day+'T'+x.at, x.text);
+  for(let i=0;i<8;i++){ const d=addDays(new Date(),i), k=dkey(d);
+    for(const r of S.routines) if(r.at && routineOn(r,d) && !S.rskip[r.id+':'+k] && !S.tasks.some(x=>x.rid===r.id && x.day===k)) add(k+'T'+r.at, r.text); }
+  return out;
+}
+const prefs = () => ({sum:S.notif.sum, morn:S.notif.morn, mid:S.notif.mid, on:S.notif.on, pr:S.notif.pr||{}, nudge:nudgeHours(),
+  pt:[...new Set([...prayerPushTimes(), ...Object.keys(reminders())])].sort().slice(0,300)});
 const pushOK = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
 const isOn = () => S.notif.subscribed && pushOK() && Notification.permission==='granted';
 function renderNotif(){
@@ -712,7 +744,9 @@ function renderNotif(){
   $('#nOn').textContent = isOn() ? 'Bildirimleri kapat' : '🔔 Bildirimleri aç';
   $('#nTest').style.display = isOn() ? '' : 'none';
   $('#nRows').innerHTML = NT.map(([k,l])=>`<div class="nrow"><button class="tgl ${S.notif.on[k]?'on':''}" data-k="${k}" aria-label="${l}"></button><span>${l}</span>
-    <select data-h="${k}">${Array.from({length:24},(_,i)=>`<option value="${i}" ${S.notif[k]===i?'selected':''}>${pad(i)}:00</option>`).join('')}</select></div>`).join('');
+    <select data-h="${k}">${Array.from({length:24},(_,i)=>`<option value="${i}" ${S.notif[k]===i?'selected':''}>${pad(i)}:00</option>`).join('')}</select></div>`).join('')
+    + `<div class="nrow"><span>⚡ Gün içi dürtme<br><small style="font-weight:500;color:var(--muted)">Bekleyen işin varsa seni yoklar</small></span><select id="nNudge">${[['off','Kapalı'],['normal','3 kez (11·14·19)'],['sik','6 kez']].map(([v,l])=>`<option value="${v}" ${S.notif.nudge===v?'selected':''}>${l}</option>`).join('')}</select></div>`
+    + `<div class="nrow"><span style="font-weight:500;color:var(--muted);font-size:13px">⏰ Görevlere saat yazarsan (15:30 doktor) o saatte ayrıca hatırlatılır.</span></div>`;
 }
 function b64u(s){ s=s.replace(/-/g,'+').replace(/_/g,'/'); s+='='.repeat((4-s.length%4)%4); return Uint8Array.from(atob(s), c=>c.charCodeAt(0)); }
 async function api(path, body){
@@ -724,7 +758,9 @@ async function getSub(create){
   if(!sub && create) sub = await reg.pushManager.subscribe({userVisibleOnly:true, applicationServerKey:b64u(VAPID_PUBLIC)});
   return sub;
 }
-async function syncPush(){ if(!isOn()) return; try{ const sub=await getSub(false); if(sub) await api('/subscribe',{sub:sub.toJSON(), prefs:prefs()}); }catch(e){} }
+async function syncPush(){ if(!isOn()) return; try{ const sub=await getSub(false); if(!sub) return; const p=prefs(); await api('/subscribe',{sub:sub.toJSON(), prefs:p}); localStorage.setItem('motive-lastprefs', JSON.stringify(p)); }catch(e){} }
+// görev/namaz değişince sunucudaki zaman listesini kendiliğinden güncelle
+var pushT; function autoSync(){ clearTimeout(pushT); pushT=setTimeout(()=>{ if(isOn() && JSON.stringify(prefs())!==localStorage.getItem('motive-lastprefs')) syncPush(); }, 1500); }
 $('#nOn').onclick = async () => {
   try{
     if(isOn()){ const sub=await getSub(false); if(sub){ await api('/unsubscribe',{endpoint:sub.endpoint}).catch(()=>{}); await sub.unsubscribe(); }
@@ -736,7 +772,7 @@ $('#nOn').onclick = async () => {
   }catch(e){ renderNotif(); toast('Hata: '+String(e.message||e).slice(0,60)); }
 };
 $('#nRows').onclick = e => { const b=e.target.closest('[data-k]'); if(!b) return; S.notif.on[b.dataset.k]=!S.notif.on[b.dataset.k]; save(); renderNotif(); syncPush(); };
-$('#nRows').onchange = e => { const s=e.target.closest('[data-h]'); if(!s) return; S.notif[s.dataset.h]=+s.value; save(); syncPush(); };
+$('#nRows').onchange = e => { if(e.target.id==='nNudge'){ S.notif.nudge=e.target.value; save(); return syncPush(); } const s=e.target.closest('[data-h]'); if(!s) return; S.notif[s.dataset.h]=+s.value; save(); syncPush(); };
 $('#nTest').onclick = async () => {
   try{ S.testAt=Date.now(); save(); await writeSnap(); const sub=await getSub(false); if(!sub) return toast('Abonelik bulunamadı');
     await api('/test',{endpoint:sub.endpoint}); toast('Gönderildi, birkaç saniyede gelir');
@@ -754,11 +790,15 @@ async function writeSnap(){
     const snap={date:t, total:v.length, done:v.length-und.length, first:und[0]?und[0].text:'', carry:S.tasks.filter(x=>!x.done && !isAuto(x) && x.day<t).length,
       hTotal:goodHabits().length, hPending:goodHabits().filter(h=>!h.days[t]).length,
       aTotal:avoids().length, aClean:avoids().filter(h=>h.days[t]).length, m:d.m||0, x:d.x||0, plan, notif:prefs(), testAt:S.testAt||0,
-      pdays:{[t]:S.prayer.days[t]||null, [dkey(addDays(new Date(),1))]:S.prayer.days[dkey(addDays(new Date(),1))]||null}, pdone:Object.keys(S.prayer.done[t]||{}), pstreak:prayerStreak(), pon:S.prayer.on};
+      pdays:{[t]:S.prayer.days[t]||null, [dkey(addDays(new Date(),1))]:S.prayer.days[dkey(addDays(new Date(),1))]||null}, pdone:Object.keys(S.prayer.done[t]||{}), pstreak:prayerStreak(), pon:S.prayer.on,
+      habits:S.habits.map(h=>({n:h.name, k:h.kind==='avoid'?'avoid':'good', d:!!h.days[t], s:streakOf(h)})),
+      pend:und.filter(x=>!isAuto(x)).slice(0,5).map(x=>x.text), pomo:d.p||0, lvl:levelOf(S.xp).lvl, xpLeft:levelOf(S.xp).need-levelOf(S.xp).cur,
+      rem:reminders(), hStreak:Math.max(0,...goodHabits().map(h=>streakOf(h))), quotes:Array.from({length:8},()=>QUOTES[Math.floor(Math.random()*QUOTES.length)])};
     const db=await idb();
     await new Promise((res,rej)=>{ const tx=db.transaction('kv','readwrite'); tx.objectStore('kv').put(snap,'snap'); tx.oncomplete=res; tx.onerror=()=>rej(tx.error); });
     db.close();
   }catch(e){}
+  autoSync();
 }
 
 // ---------- namaz vakitleri (Diyanet verisi: ezanvakti.emushaf.net) ----------
@@ -1142,9 +1182,10 @@ function renderAll(){ renderTop(); showQuote(); renderTasks(); renderHabits(); r
 // geçmiş: 30 günden eski tamamlanmış görevleri temizle
 const cut = dkey(addDays(new Date(),-30)); S.tasks = S.tasks.filter(t=>!t.done || t.doneOn>=cut); save();
 pickQuote(); pickPQuote(); materializeRoutines(); applyFreezes(); renderAll(); checkBadges();
-if(new URLSearchParams(location.search).has('ozet')){ history.replaceState(null,'',location.pathname); openSummary(); } else maybeAutoSummary();
+const qs=new URLSearchParams(location.search);
+if(qs.has('ozet')){ history.replaceState(null,'',location.pathname); openSummary(); } else if(qs.get('tab')){ history.replaceState(null,'',location.pathname); goTab(qs.get('tab')); } else maybeAutoSummary();
 writeSnap(); syncPush(); fetchPrayer();
-if('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', e=>{ if(e.data==='ozet') openSummary(); });
+if('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', e=>{ if(e.data==='ozet') openSummary(); else if(typeof e.data==='string' && e.data.startsWith('tab:')) goTab(e.data.slice(4)); });
 if('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(()=>{});
 // ---------- otomatik güncelleme: yeni sürüm yayınlanınca uygulama kendini yeniler ----------
 if('serviceWorker' in navigator && location.protocol.startsWith('http')){
