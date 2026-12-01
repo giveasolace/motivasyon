@@ -83,6 +83,14 @@ h2{font-size:17px;margin:22px 0 10px}
 .hbtn{width:44px;height:44px;border-radius:14px;background:var(--bg);display:grid;place-items:center;font-size:20px;transition:.2s;flex:none}
 .hbtn.on{background:var(--good);color:#fff}
 .heat{display:grid;grid-template-columns:repeat(30,1fr);gap:3px;margin-top:12px}
+.wbar{height:10px;border-radius:6px;background:var(--line);margin-top:10px;overflow:hidden}
+.wbar i{display:block;height:100%;background:#3d8bff;border-radius:6px;transition:width .3s}
+.wbar.full i{background:var(--good)}
+.wbtns{display:flex;gap:8px;margin-top:10px}
+.wbtns button{flex:1;height:42px;border-radius:12px;background:var(--bg);font-weight:700;font-size:14px}
+.wbtns button.minus{flex:0 0 48px;color:var(--muted)}
+.wb{background:var(--bg);border-radius:10px;padding:4px 8px;font-size:13px;font-weight:700;margin-left:4px}
+.wprog{font-size:12px;color:#3d8bff;font-weight:700;margin-left:6px}
 .heat i{aspect-ratio:1;border-radius:3px;background:var(--line)}
 .heat i.on{background:var(--good)}
 .heat i.ice{background:#7cc4ff}
@@ -498,12 +506,16 @@ const isAvoid = id => { const h=S.habits.find(h=>h.id===id); return !!(h && h.ki
 const goodHabits = () => S.habits.filter(h=>h.kind!=='avoid');
 const avoids = () => S.habits.filter(h=>h.kind==='avoid');
 const sortT = (a,b)=>(a.done-b.done)||((a.at||'99').localeCompare(b.at||'99'))||((isAuto(a)?1:0)-(isAuto(b)?1:0))||(a.created-b.created);
+function waterBits(x){
+  const h = x.hid && x.day===today() && S.habits.find(h=>h.id===x.hid); if(!h || !h.goal) return '';
+  return `<span class="wprog">${lt(wAmt(h))}/${lt(h.goal)}</span>${x.done?'':`<br><button class="wb" data-a="w" data-ml="${GLASS}">🥛 +bardak</button><button class="wb" data-a="w" data-ml="${BOTTLE}">🍶 +şişe</button>`}`;
+}
 function rowHTML(x){
   const late = !x.done && !isAuto(x) && x.day<today();
   const tag = late ? `<span class="tag">${x.day===dkey(addDays(new Date(),-1))?'DÜNDEN':'GECİKMİŞ'}</span>` : '';
   return `<div class="row ${x.done?'done':''}" data-id="${x.id}">
     <button class="chk ${x.done?'on':''}" data-a="tog" aria-label="Tamamla"></button>
-    <div class="t">${x.at?`<span class="attag">⏰ ${x.at}</span>`:''}${x.rid||x.from==='r'?'🔁 ':x.hid?(isAvoid(x.hid)?'🚫 ':'🔥 '):x.from==='h'?'🔥 ':''}${esc(x.text)}${tag}</div>
+    <div class="t">${x.at?`<span class="attag">⏰ ${x.at}</span>`:''}${x.rid||x.from==='r'?'🔁 ':x.hid?(isAvoid(x.hid)?'🚫 ':'🔥 '):x.from==='h'?'🔥 ':''}${esc(x.text)}${tag}${waterBits(x)}</div>
     <button class="x" data-a="del" aria-label="Sil">×</button></div>`;
 }
 function renderTasks(){
@@ -543,7 +555,9 @@ function onTaskClick(e){
   const t = S.tasks.find(x=>x.id===row.dataset.id); if(!t) return;
   if(t.hid){ // alışkanlık görevi: alışkanlığa bağlı
     if(b.dataset.a==='del'){ S.tasks=S.tasks.filter(x=>x!==t); S.rskip['h'+t.hid+':'+t.day]=1; save(); refreshLists(); return toast('Bugünlük listeden kaldırıldı'); }
-    const h=S.habits.find(x=>x.id===t.hid); if(h && t.day===today()) toggleHabit(h,b); return;
+    const h=S.habits.find(x=>x.id===t.hid); if(!h || t.day!==today()) return;
+    if(h.goal){ if(b.dataset.a==='w') return addWater(h, +b.dataset.ml, b); if(h.days[t.day]) return toast('💧 Bugünkü hedef tamam. Geri almak için Alışkanlık sekmesinde ↩'); return addWater(h, GLASS, b); }
+    toggleHabit(h,b); return;
   }
   if(b.dataset.a==='del'){
     S.tasks = S.tasks.filter(x=>x!==t);
@@ -805,7 +819,7 @@ async function writeSnap(){
       hTotal:goodHabits().length, hPending:goodHabits().filter(h=>!h.days[t]).length,
       aTotal:avoids().length, aClean:avoids().filter(h=>h.days[t]).length, m:d.m||0, x:d.x||0, plan, notif:prefs(), testAt:S.testAt||0,
       pdays:{[t]:S.prayer.days[t]||null, [dkey(addDays(new Date(),1))]:S.prayer.days[dkey(addDays(new Date(),1))]||null}, pdone:Object.keys(S.prayer.done[t]||{}), pstreak:prayerStreak(), pon:S.prayer.on,
-      habits:S.habits.map(h=>({n:h.name, k:h.kind==='avoid'?'avoid':'good', d:!!h.days[t], s:streakOf(h)})),
+      habits:S.habits.map(h=>Object.assign({n:h.name, k:h.kind==='avoid'?'avoid':'good', d:!!h.days[t], s:streakOf(h)}, h.goal?{g:h.goal, a:wAmt(h,t)}:{})),
       pend:und.filter(x=>!isAuto(x)).slice(0,5).map(x=>x.text), pomo:d.p||0, lvl:levelOf(S.xp).lvl, xpLeft:levelOf(S.xp).need-levelOf(S.xp).cur,
       nag:nagInfo(), tone:S.notif.tone, rem:reminders(), hStreak:Math.max(0,...goodHabits().map(h=>streakOf(h))), quotes:Array.from({length:8},()=>QUOTES[Math.floor(Math.random()*QUOTES.length)])};
     const db=await idb();
@@ -993,6 +1007,28 @@ $('#frzBuy').onclick = e => {
   toast('❄️ Dondurucu alındı'); renderFreeze(); checkBadges();
 };
 function maxStreak(s){ return Math.max(0,...(s.habits||[]).map(h=>h.best||0)); }
+// ---------- miktarlı alışkanlık (su): bardak bardak dolar, hedefe ulaşınca tamamlanır ----------
+const isWater = n => /(^|[^a-zçğıöşü])su($|[^a-zçğıöşü])|su iç/i.test(n);
+function goalFromName(n){
+  let m = n.match(/(\d+(?:[.,]\d+)?)\s*(l|lt|litre|liter)\b/i); if(m) return Math.round(parseFloat(m[1].replace(',','.'))*1000);
+  m = n.match(/(\d{3,4})\s*ml\b/i); if(m) return +m[1];
+  return 3000;
+}
+const lt = ml => (ml/1000).toLocaleString('tr-TR',{maximumFractionDigits:2})+' L';
+const wAmt = (h, k=today()) => ((h.amt||{})[k]||0);
+const GLASS = 250, BOTTLE = 1500;
+function addWater(h, ml, b){
+  const t = today(); h.amt ||= {}; h.alog ||= {};
+  if(ml<0){ const last=(h.alog[t]||[]).pop(); if(!last) return toast('Bugün henüz su eklemedin'); ml=-last; }
+  else (h.alog[t] ||= []).push(ml);
+  h.amt[t] = Math.max(0, wAmt(h)+ml);
+  for(const k in h.alog) if(k<dkey(addDays(new Date(),-3))) delete h.alog[k];
+  const a = wAmt(h), done = !!h.days[t];
+  if(a>=h.goal && !done){ toggleHabit(h, b||document.body); toast(`💧 ${lt(h.goal)} tamam! Helal olsun`); return; }
+  if(a<h.goal && done){ toggleHabit(h, b||document.body); }
+  if(ml>0){ buzz(); toast(`💧 +${ml>=1000?lt(ml):ml+' ml'} · ${lt(a)} / ${lt(h.goal)}`); }
+  syncHabitTasks(); save(); renderHabits(); refreshLists();
+}
 function renderHabits(){
   const t = today();
   const av = avoids();
@@ -1012,6 +1048,14 @@ function renderHabits(){
   $('#habitList').innerHTML = gh.length ? gh.map(h=>{
     const st = streakOf(h); let cells='';
     for(let i=29;i>=0;i--){ const k=dkey(addDays(new Date(),-i)); cells+=`<i class="${h.days[k]?'on':S.frozen[k]?'ice':''} ${i===0?'today':''}"></i>`; }
+    if(h.goal){ const a=wAmt(h), pct=Math.min(100,a/h.goal*100);
+      return `<div class="habit" data-id="${h.id}">
+      <div class="hhead">
+        <div class="hname">${esc(h.name)}<div class="streak">💧 <b>${lt(a)}</b> / ${lt(h.goal)}${a>=h.goal?' ✓':` · ${Math.ceil((h.goal-a)/GLASS)} bardak kaldı`} · ${st?`🔥 ${st} gün seri`:'seri yok'}</div></div>
+        <button class="x" data-a="del" aria-label="Sil">×</button>
+      </div><div class="wbar ${a>=h.goal?'full':''}"><i style="width:${pct}%"></i></div>
+      <div class="wbtns"><button data-a="w" data-ml="${GLASS}">🥛 +1 bardak</button><button data-a="w" data-ml="${BOTTLE}">🍶 +1,5 L şişe</button><button class="minus" data-a="w" data-ml="-1" aria-label="Geri al">↩</button></div>
+      <div class="heat">${cells}</div></div>`; }
     return `<div class="habit" data-id="${h.id}">
       <div class="hhead">
         <div class="hname">${esc(h.name)}<div class="streak">${st?`🔥 <b>${st} gün</b> seri`:'Seri yok — bugün başla'} · en iyi ${h.best||0}</div></div>
@@ -1022,7 +1066,7 @@ function renderHabits(){
 }
 $('#habitForm').onsubmit = e => {
   e.preventDefault(); const v=$('#habitIn').value.trim(); if(!v) return;
-  S.habits.push({id:uid(), name:v, days:{}, best:0}); $('#habitIn').value=''; materializeRoutines(); renderHabits(); refreshLists();
+  S.habits.push(Object.assign({id:uid(), name:v, days:{}, best:0}, isWater(v)?{goal:goalFromName(v), amt:{}}:{})); $('#habitIn').value=''; materializeRoutines(); renderHabits(); refreshLists();
 };
 $('#avoidForm').onsubmit = e => {
   e.preventDefault(); const v=$('#avoidIn').value.trim(); if(!v) return;
@@ -1033,6 +1077,7 @@ $('#habitList').onclick = $('#avoidList').onclick = e => {
   const id = b.closest('.habit').dataset.id; const h = S.habits.find(x=>x.id===id); if(!h) return;
   if(b.dataset.a==='del'){ if(confirm(`"${h.name}" silinsin mi?`)){ S.habits=S.habits.filter(x=>x!==h); materializeRoutines(); renderHabits(); refreshLists(); } return; }
   if(b.dataset.a==='slip') return toggleSlip(h);
+  if(b.dataset.a==='w') return addWater(h, +b.dataset.ml, b);
   toggleHabit(h, b);
 };
 function toggleSlip(h){
@@ -1195,6 +1240,7 @@ async function notify(title, body){
 function renderAll(){ renderTop(); showQuote(); renderTasks(); renderHabits(); renderSeg(); renderTimer(); renderStats(); renderMe(); renderPlan(); renderNotif(); renderPrayer(); }
 // geçmiş: 30 günden eski tamamlanmış görevleri temizle
 const cut = dkey(addDays(new Date(),-30)); S.tasks = S.tasks.filter(t=>!t.done || t.doneOn>=cut); save();
+if(!S.waterV){ for(const h of S.habits) if(h.kind!=='avoid' && !h.goal && isWater(h.name)){ h.goal=goalFromName(h.name); h.amt ||= {}; if(h.days[dkey()]) h.amt[dkey()]=h.goal; } S.waterV=1; save(); }
 if(!S.notif.v3){ // kullanıcının istediği ısrarcı günlük hatırlatmalar (bir kez)
   const want=[['07:30','Spor çantanı hazırla'],['09:00','Kreatin iç'],['09:00','Vitaminlerini iç']]; let n=0;
   for(const [at,text] of want) if(!S.routines.some(r=>r.text.toLocaleLowerCase('tr')===text.toLocaleLowerCase('tr'))){ S.routines.push({id:uid(), text, wd:[], on:true, at, nag:60}); n++; }

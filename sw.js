@@ -1,4 +1,4 @@
-const CACHE = 'motive-v10';
+const CACHE = 'motive-v11';
 const FILES = ['./', 'index.html', 'manifest.webmanifest', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
 
 self.addEventListener('install', e => {
@@ -103,7 +103,14 @@ const CATS = [
 const catOf = n => CATS.find(c => c.re.test(n));
 const streakTxt = s => s >= 7 ? ` ${s} günlük efsane serin var 🔥 Bugün ${s + 1} olsun!` : s > 0 ? ` ${s} günlük serin var, bugün ${s + 1} olsun 🔥` : '';
 
+const L = ml => (ml / 1000).toLocaleString('tr-TR', { maximumFractionDigits: 2 }) + ' L';
 function habitMsg(h, seed, hour, fresh) {
+  if (h.g) { // miktarlı su hedefi
+    const a = fresh ? h.a || 0 : 0, left = Math.ceil((h.g - a) / 250);
+    return { title: pick([`💧 Su: ${L(a)} / ${L(h.g)}`, '💧 Su içtin mi?', `💧 ${left} bardak kaldı`], seed),
+      body: (a ? (a >= h.g / 2 ? `Yarıyı geçtin, ${L(h.g - a)} kaldı.` : `Güzel başlangıç, ${L(h.g - a)} kaldı.`) : 'Bugün daha hiç su eklemedin.') +
+        ' Şimdi bir bardak iç, uygulamada “+bardak”a bas 🥛' + streakTxt(h.s), url: './?tab=habits' };
+  }
   const c = catOf(h.n);
   const title = c ? pick(c.t, seed) : pick([`🔥 «${h.n}» bugün yapıldı mı?`, `⏳ «${h.n}» hâlâ bekliyor`, `💪 «${h.n}» için 5 dakikan var mı?`], seed);
   let body = c ? pick(c.b, seed + 1) : pick(['Yaptıysan işaretle, yapmadıysan tam zamanı.', 'Küçük bir adım bile seriyi korur.', 'Şimdi yaparsan akşam rahat edersin.'], seed + 1);
