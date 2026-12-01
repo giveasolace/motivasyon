@@ -434,13 +434,14 @@ const defaults = () => ({
   spent:0, freezes:0, frozen:{}, freezeChecked:null,
   prayer:{on:true, city:'577', ilce:'9930', place:'Van', days:{}, done:{}},
   routines:[], rskip:{}, sumShown:null, testAt:0,
-  notif:{sum:22, morn:9, mid:16, on:{sum:true, morn:true, mid:true}, subscribed:false, pr:{on:true, pre:true}, nudge:'normal', v2:1},
+  notif:{sum:22, morn:9, mid:16, on:{sum:true, morn:true, mid:true}, subscribed:false, pr:{on:true, pre:true}, nudge:'normal', v2:1, tone:'brutal'},
   focus:{work:25,brk:5}, timer:{mode:'work',running:false,endAt:0,left:25*60}, q:0
 });
 let S;
 try { S = Object.assign(defaults(), JSON.parse(localStorage.getItem(KEY)||'{}')); } catch(e){ S = defaults(); }
 // eski kayıtlar: namaz bildirimleri ve dürtmeler varsayılan açık gelsin (bir kez)
 if(!S.notif.v2){ if(!S.notif.pr || (!S.notif.pr.on && !S.notif.pr.pre)) S.notif.pr={on:true, pre:true}; S.notif.nudge ||= 'normal'; S.notif.v2 = 1; }
+S.notif.tone ||= 'brutal';
 const save = () => { try{ localStorage.setItem(KEY, JSON.stringify(S)); }catch(e){} queueSnap(); };
 var snapT; function queueSnap(){ clearTimeout(snapT); snapT=setTimeout(writeSnap,300); }
 
@@ -580,7 +581,8 @@ function materializeRoutines(){
   S.tasks = S.tasks.filter(x => !x._drop && !(x.rid && !x.done && x.day<t));
   for(const r of S.routines){
     if(!routineOn(r,now) || S.rskip[r.id+':'+t]) continue;
-    if(!S.tasks.some(x=>x.rid===r.id && x.day===t)) S.tasks.push(Object.assign({id:uid(), text:r.text, rid:r.id, done:false, day:t, created:Date.now()}, r.at?{at:r.at}:{}));
+    if(!S.tasks.some(x=>x.rid===r.id && x.day===t)) S.tasks.push({id:uid(), text:r.text, rid:r.id, done:false, day:t, created:Date.now()});
+    for(const x of S.tasks) if(x.rid===r.id && x.day===t && !x.done){ if(r.at) x.at=r.at; else delete x.at; if(r.nag) x.nag=r.nag; else delete x.nag; }
   }
   // kapatılan/silinen rutinlerin bugünkü yapılmamış görevlerini kaldır
   S.tasks = S.tasks.filter(x => !(x.rid && !x.done && x.day===t && !S.routines.some(r=>r.id===x.rid && routineOn(r,now))));
@@ -598,30 +600,33 @@ function syncHabitTasks(){
   const t = today();
   for(const x of S.tasks) if(x.hid && x.day===t){ const h=S.habits.find(h=>h.id===x.hid); x.done=!!(h && h.days[t]); if(x.done) x.doneOn=t; else delete x.doneOn; }
 }
-let newWd = [];
+let newWd = [], newNag = false;
 function routinesHTML(){
   return `<p class="sub">Buraya eklediğin görevler seçtiğin günlerde <b>Bugün</b> listene kendiliğinden gelir. Başına saat yazarsan (08:30 …) o saatte bildirim gelir.</p>
   <form class="add" id="rForm"><input id="rIn" placeholder="Örn: 08:30 Mailleri kontrol et" autocomplete="off" enterkeyhint="done"><button aria-label="Ekle">+</button></form>
   <div class="chips">${WD_ORDER.map(i=>`<button type="button" data-wd="${i}" class="${newWd.includes(i)?'on':''}">${WD[i]}</button>`).join('')}<span class="chipnote">${newWd.length?wdText(newWd):'Gün seçmezsen: her gün'}</span></div>
+  <div class="chips"><button type="button" data-nag="1" class="${newNag?'on':''}">😤 Yapana kadar ısrar et</button><span class="chipnote">${newNag?'İşaretleyene kadar saatte bir':'Tek hatırlatma'}</span></div>
   <div class="card">${S.routines.length ? S.routines.map(r=>`<div class="row" data-rid="${r.id}">
      <button class="tgl ${r.on?'on':''}" data-a="ron" aria-label="Aç/Kapat"></button>
-     <div class="t">${r.at?`<span class="attag">⏰ ${r.at}</span>`:''}${esc(r.text)}<div class="streak">${wdText(r.wd)}${r.on?'':' · kapalı'}</div></div>
+     <div class="t">${r.at?`<span class="attag">⏰ ${r.at}</span>`:''}${esc(r.text)}<div class="streak">${wdText(r.wd)}${r.on?'':' · kapalı'}${r.at?` · <span data-a="rnag" style="color:${r.nag?'var(--accent)':'var(--muted)'};font-weight:700">${r.nag?'😤 ısrarcı · saatte bir':'tek hatırlatma (ısrar için dokun)'}</span>`:''}</div></div>
      <button class="x" data-a="rdel" aria-label="Sil">×</button></div>`).join('') : '<div class="empty">Henüz rutin yok.<br>Her gün yaptığın işleri ekle, sen uğraşma.</div>'}</div>`;
 }
 function drawRoutines(){
   const old = $('#rIn') ? $('#rIn').value : '';
   $('#shBody').innerHTML = routinesHTML(); $('#rIn').value = old;
   $('#rForm').onsubmit = e => { e.preventDefault(); const v=$('#rIn').value.trim(); if(!v) return;
-    const pa=parseAt(v); S.routines.push(Object.assign({id:uid(), text:pa.text, wd:[...newWd], on:true}, pa.at?{at:pa.at}:{})); newWd=[]; $('#rIn').value='';
+    const pa=parseAt(v); if(newNag && !pa.at) return toast('Israr için başına saat yaz: 09:00 …'); S.routines.push(Object.assign({id:uid(), text:pa.text, wd:[...newWd], on:true}, pa.at?{at:pa.at}:{}, newNag?{nag:60}:{})); newWd=[]; newNag=false; $('#rIn').value='';
     materializeRoutines(); refreshLists(); drawRoutines(); toast('🔁 Rutin eklendi'); };
 }
-function openRoutines(){ newWd=[]; openSheet('🔁 Rutin görevler', '', routinesClick); drawRoutines(); }
+function openRoutines(){ newWd=[]; newNag=false; openSheet('🔁 Rutin görevler', '', routinesClick); drawRoutines(); }
 function routinesClick(e){
   const w = e.target.closest('[data-wd]');
   if(w){ const i=+w.dataset.wd; newWd = newWd.includes(i) ? newWd.filter(x=>x!==i) : [...newWd,i]; drawRoutines(); return; }
+  if(e.target.closest('[data-nag]')){ newNag=!newNag; drawRoutines(); return; }
   const b = e.target.closest('[data-a]'); if(!b) return;
   const row = b.closest('.row'); const r = row && S.routines.find(x=>x.id===row.dataset.rid); if(!r) return;
   if(b.dataset.a==='ron') r.on = !r.on;
+  if(b.dataset.a==='rnag'){ if(r.nag) delete r.nag; else r.nag=60; toast(r.nag?'😤 Yapana kadar saatte bir':'Tek hatırlatma'); }
   if(b.dataset.a==='rdel'){ if(!confirm(`"${r.text}" rutini silinsin mi?`)) return; S.routines = S.routines.filter(x=>x!==r); }
   materializeRoutines(); refreshLists(); drawRoutines();
 }
@@ -721,13 +726,19 @@ const NT = [['morn','☀️ Sabah planı'],['mid','🔥 Alışkanlık hatırlatm
 const NUDGE = {off:[], normal:[11,14,19], sik:[10,12,14,17,19,21]};
 const nudgeHours = () => (NUDGE[S.notif.nudge]||[]).filter(h=>!['morn','mid','sum'].some(k=>S.notif.on[k] && S.notif[k]===h));
 // saatli görev/rutin hatırlatmaları: önümüzdeki 8 gün, {'YYYY-MM-DDTHH:MM': [metin,...]}
+// ısrarcı hatırlatma: saatinden başlayıp her `every` dakikada bir 23:00'e kadar
+const nagKeys = (day, at, every) => { const o=[]; for(let m=hm(at); m<=23*60; m+=every) o.push(day+'T'+pad(Math.floor(m/60))+':'+pad(m%60)); return o; };
+const NAG_DAYS = 3;
 function reminders(){
-  const out={}, nk=nowKey(), add=(k,t)=>{ if(k>nk && !(out[k] ||= []).includes(t)) out[k].push(t); };
-  for(const x of S.tasks) if(x.at && !x.done && !x.hid && x.day>=today()) add(x.day+'T'+x.at, x.text);
+  const out={}, nk=nowKey(), t=today(), lim=dkey(addDays(new Date(),NAG_DAYS)), add=(k,x)=>{ if(k>nk && !(out[k] ||= []).includes(x)) out[k].push(x); };
+  const series = (day, at, nag) => nag && day<lim ? nagKeys(day, at, nag) : [day+'T'+at];
+  for(const x of S.tasks) if(x.at && !x.done && !x.hid && x.day>=t) for(const k of series(x.day, x.at, x.nag)) add(k, x.text);
   for(let i=0;i<8;i++){ const d=addDays(new Date(),i), k=dkey(d);
-    for(const r of S.routines) if(r.at && routineOn(r,d) && !S.rskip[r.id+':'+k] && !S.tasks.some(x=>x.rid===r.id && x.day===k)) add(k+'T'+r.at, r.text); }
+    for(const r of S.routines) if(r.at && routineOn(r,d) && !S.rskip[r.id+':'+k] && !S.tasks.some(x=>x.rid===r.id && x.day===k)) for(const kk of series(k, r.at, r.nag)) add(kk, r.text); }
   return out;
 }
+function nagInfo(){ const o={}; for(const r of S.routines) if(r.nag && r.at) o[r.text]={at:r.at, every:r.nag};
+  for(const x of S.tasks) if(x.nag && x.at && !x.done) o[x.text]={at:x.at, every:x.nag}; return o; }
 const prefs = () => ({sum:S.notif.sum, morn:S.notif.morn, mid:S.notif.mid, on:S.notif.on, pr:S.notif.pr||{}, nudge:nudgeHours(),
   pt:[...new Set([...prayerPushTimes(), ...Object.keys(reminders())])].sort().slice(0,300)});
 const pushOK = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
@@ -746,6 +757,7 @@ function renderNotif(){
   $('#nRows').innerHTML = NT.map(([k,l])=>`<div class="nrow"><button class="tgl ${S.notif.on[k]?'on':''}" data-k="${k}" aria-label="${l}"></button><span>${l}</span>
     <select data-h="${k}">${Array.from({length:24},(_,i)=>`<option value="${i}" ${S.notif[k]===i?'selected':''}>${pad(i)}:00</option>`).join('')}</select></div>`).join('')
     + `<div class="nrow"><span>⚡ Gün içi dürtme<br><small style="font-weight:500;color:var(--muted)">Bekleyen işin varsa seni yoklar</small></span><select id="nNudge">${[['off','Kapalı'],['normal','3 kez (11·14·19)'],['sik','6 kez']].map(([v,l])=>`<option value="${v}" ${S.notif.nudge===v?'selected':''}>${l}</option>`).join('')}</select></div>`
+    + `<div class="nrow"><span>🗣️ Ton</span><select id="nTone">${[['brutal','Acımasız 🤬'],['kanka','Kanka 🙂']].map(([v,l])=>`<option value="${v}" ${S.notif.tone===v?'selected':''}>${l}</option>`).join('')}</select></div>`
     + `<div class="nrow"><span style="font-weight:500;color:var(--muted);font-size:13px">⏰ Görevlere saat yazarsan (15:30 doktor) o saatte ayrıca hatırlatılır.</span></div>`;
 }
 function b64u(s){ s=s.replace(/-/g,'+').replace(/_/g,'/'); s+='='.repeat((4-s.length%4)%4); return Uint8Array.from(atob(s), c=>c.charCodeAt(0)); }
@@ -760,7 +772,9 @@ async function getSub(create){
 }
 async function syncPush(){ if(!isOn()) return; try{ const sub=await getSub(false); if(!sub) return; const p=prefs(); await api('/subscribe',{sub:sub.toJSON(), prefs:p}); localStorage.setItem('motive-lastprefs', JSON.stringify(p)); }catch(e){} }
 // görev/namaz değişince sunucudaki zaman listesini kendiliğinden güncelle
-var pushT; function autoSync(){ clearTimeout(pushT); pushT=setTimeout(()=>{ if(isOn() && JSON.stringify(prefs())!==localStorage.getItem('motive-lastprefs')) syncPush(); }, 1500); }
+var pushT; const flushSync = () => { clearTimeout(pushT); if(isOn() && JSON.stringify(prefs())!==localStorage.getItem('motive-lastprefs')) syncPush(); };
+function autoSync(){ clearTimeout(pushT); pushT=setTimeout(flushSync, 400); }
+document.addEventListener('visibilitychange', () => { if(document.hidden) flushSync(); }); // uygulamadan çıkarken hemen gönder
 $('#nOn').onclick = async () => {
   try{
     if(isOn()){ const sub=await getSub(false); if(sub){ await api('/unsubscribe',{endpoint:sub.endpoint}).catch(()=>{}); await sub.unsubscribe(); }
@@ -772,7 +786,7 @@ $('#nOn').onclick = async () => {
   }catch(e){ renderNotif(); toast('Hata: '+String(e.message||e).slice(0,60)); }
 };
 $('#nRows').onclick = e => { const b=e.target.closest('[data-k]'); if(!b) return; S.notif.on[b.dataset.k]=!S.notif.on[b.dataset.k]; save(); renderNotif(); syncPush(); };
-$('#nRows').onchange = e => { if(e.target.id==='nNudge'){ S.notif.nudge=e.target.value; save(); return syncPush(); } const s=e.target.closest('[data-h]'); if(!s) return; S.notif[s.dataset.h]=+s.value; save(); syncPush(); };
+$('#nRows').onchange = e => { if(e.target.id==='nTone'){ S.notif.tone=e.target.value; save(); return toast(S.notif.tone==='brutal'?'🤬 Acımasız mod':'🙂 Kanka modu'); } if(e.target.id==='nNudge'){ S.notif.nudge=e.target.value; save(); return syncPush(); } const s=e.target.closest('[data-h]'); if(!s) return; S.notif[s.dataset.h]=+s.value; save(); syncPush(); };
 $('#nTest').onclick = async () => {
   try{ S.testAt=Date.now(); save(); await writeSnap(); const sub=await getSub(false); if(!sub) return toast('Abonelik bulunamadı');
     await api('/test',{endpoint:sub.endpoint}); toast('Gönderildi, birkaç saniyede gelir');
@@ -793,7 +807,7 @@ async function writeSnap(){
       pdays:{[t]:S.prayer.days[t]||null, [dkey(addDays(new Date(),1))]:S.prayer.days[dkey(addDays(new Date(),1))]||null}, pdone:Object.keys(S.prayer.done[t]||{}), pstreak:prayerStreak(), pon:S.prayer.on,
       habits:S.habits.map(h=>({n:h.name, k:h.kind==='avoid'?'avoid':'good', d:!!h.days[t], s:streakOf(h)})),
       pend:und.filter(x=>!isAuto(x)).slice(0,5).map(x=>x.text), pomo:d.p||0, lvl:levelOf(S.xp).lvl, xpLeft:levelOf(S.xp).need-levelOf(S.xp).cur,
-      rem:reminders(), hStreak:Math.max(0,...goodHabits().map(h=>streakOf(h))), quotes:Array.from({length:8},()=>QUOTES[Math.floor(Math.random()*QUOTES.length)])};
+      nag:nagInfo(), tone:S.notif.tone, rem:reminders(), hStreak:Math.max(0,...goodHabits().map(h=>streakOf(h))), quotes:Array.from({length:8},()=>QUOTES[Math.floor(Math.random()*QUOTES.length)])};
     const db=await idb();
     await new Promise((res,rej)=>{ const tx=db.transaction('kv','readwrite'); tx.objectStore('kv').put(snap,'snap'); tx.oncomplete=res; tx.onerror=()=>rej(tx.error); });
     db.close();
@@ -1181,6 +1195,11 @@ async function notify(title, body){
 function renderAll(){ renderTop(); showQuote(); renderTasks(); renderHabits(); renderSeg(); renderTimer(); renderStats(); renderMe(); renderPlan(); renderNotif(); renderPrayer(); }
 // geçmiş: 30 günden eski tamamlanmış görevleri temizle
 const cut = dkey(addDays(new Date(),-30)); S.tasks = S.tasks.filter(t=>!t.done || t.doneOn>=cut); save();
+if(!S.notif.v3){ // kullanıcının istediği ısrarcı günlük hatırlatmalar (bir kez)
+  const want=[['07:30','Spor çantanı hazırla'],['09:00','Kreatin iç'],['09:00','Vitaminlerini iç']]; let n=0;
+  for(const [at,text] of want) if(!S.routines.some(r=>r.text.toLocaleLowerCase('tr')===text.toLocaleLowerCase('tr'))){ S.routines.push({id:uid(), text, wd:[], on:true, at, nag:60}); n++; }
+  S.notif.v3=1; save(); if(n) setTimeout(()=>toast(`😤 ${n} ısrarcı hatırlatma eklendi`),800);
+}
 pickQuote(); pickPQuote(); materializeRoutines(); applyFreezes(); renderAll(); checkBadges();
 const qs=new URLSearchParams(location.search);
 if(qs.has('ozet')){ history.replaceState(null,'',location.pathname); openSummary(); } else if(qs.get('tab')){ history.replaceState(null,'',location.pathname); goTab(qs.get('tab')); } else maybeAutoSummary();

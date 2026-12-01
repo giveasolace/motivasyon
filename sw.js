@@ -1,4 +1,4 @@
-const CACHE = 'motive-v9';
+const CACHE = 'motive-v10';
 const FILES = ['./', 'index.html', 'manifest.webmanifest', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
 
 self.addEventListener('install', e => {
@@ -56,8 +56,12 @@ function buildMessages(s) {
   if (s && s.rem) for (const k in s.rem) {
     const d = (now - new Date(k + ':00')) / 60000;
     if (d >= -1 && d <= 8) {
-      const list = s.rem[k], at = k.slice(11);
-      out.push({ title: `⏰ ${at} · ${list[0]}`, body: list.length > 1 ? `Ayrıca: ${list.slice(1).join(', ')}. Bitirince işaretle, +10 XP 💪` : pick(['Zamanı geldi! Bitirince işaretle, +10 XP 💪', 'Şimdi tam sırası. Ertelemek yok 🚀', 'Hatırlattım 🙂 Yaptıysan işaretle, seriyi büyüt 🔥'], mi + list[0].length), url: './', tag: 'rem-' + k });
+      const at = k.slice(11), nagInfo = s.nag || {}, mins = x => { const [a, b] = x.split(':').map(Number); return a * 60 + b; };
+      // ısrarcı olanlar: kaçıncı tekrar olduğuna göre sertleşen tek bildirim
+      const nags = s.rem[k].filter(x => nagInfo[x]).map(x => ({ x, lvl: Math.max(1, Math.floor((mins(at) - mins(nagInfo[x].at)) / nagInfo[x].every) + 1) }));
+      if (nags.length) out.push(nagMessage(nags, s.tone || 'brutal', at, now.getDate() * 24 + now.getHours(), k));
+      const list = s.rem[k].filter(x => !nagInfo[x]);
+      if (list.length) out.push({ title: `⏰ ${at} · ${list[0]}`, body: list.length > 1 ? `Ayrıca: ${list.slice(1).join(', ')}. Bitirince işaretle, +10 XP 💪` : pick(['Zamanı geldi! Bitirince işaretle, +10 XP 💪', 'Şimdi tam sırası. Ertelemek yok 🚀', 'Hatırlattım 🙂 Yaptıysan işaretle, seriyi büyüt 🔥'], mi + list[0].length), url: './', tag: 'rem-' + k });
     }
   }
   const p = prayerMessage(s, now, t);
@@ -106,6 +110,49 @@ function habitMsg(h, seed, hour, fresh) {
   if (!fresh) body = 'Bugün uygulamayı hiç açmadın. ' + body;
   else if (hour >= 20) body = 'Gün bitmeden: ' + body;
   return { title, body: body + streakTxt(h.s), url: './?tab=habits' };
+}
+
+// ---------- Israrcı hatırlatma: yapılana kadar her tekrarda sertleşir ----------
+const NAG_TOPIC = [
+  { re: /kreatin|protein|whey/i, e: '💊', b: ['Kas istiyorsun ama bir kaşık tozu içemiyorsun. Ayıp lan.', 'Bir ölçek toz, bir bardak su. Bu kadar. Kalk.'], k: ['Bir ölçek, bir bardak su. 10 saniye 💪', 'Kaslar teşekkür edecek, hadi 💪'] },
+  { re: /vitamin|hap|takviye|omega|magnezyum|\bd3\b|ilaç/i, e: '💊', b: ['Bir hap yutmak bu kadar zor mu lan?', 'Su bardağı yanında, hap kutusu yanında. Bahanen ne?'], k: ['Bir hap, bir yudum su. Hemen hallolur 🙂', 'Sağlığın için 5 saniye 🙂'] },
+  { re: /çanta|spor|gym|salon/i, e: '🎒', b: ["Havlu, kıyafet, su, kulaklık. 2 dakika lan.", "Sonra 'çanta yok' diye spora gitmeyeceksin değil mi? 🤡"], k: ['Havlu, kıyafet, su, kulaklık. 2 dakika 🎒', 'Hazır çanta = bahanesiz spor 💪'] },
+];
+const NAG_TONE = {
+  brutal: {
+    t: [x => `${x.e} ${x.x}`, x => `👀 «${x.x}» hâlâ yapılmadı`, x => `😤 Oğlum, «${x.x}»!`, x => `🤬 ${x.lvl}. kez söylüyorum amk`,
+        x => `🔥 Hâlâ mı lan?! (${x.lvl}. uyarı)`, x => `💀 ${x.lvl}. uyarı: «${x.x}»`, x => `🤡 Bahane üretme: «${x.x}»`],
+    b: [['Saati geldi. Kalk, hallet. 10 saniye sürüyor.', 'Hadi şampiyon, şimdi yap şunu.'],
+        ['Bir saattir bekliyorum lan.', 'Görmezden gelme, gördüğünü biliyorum.'],
+        ['Hedeflerin büyük ama bu kadarını yapamıyorsun. Ayıp lan.', 'Telefon elinde, bunu yapmıyorsun. Hadi ya.'],
+        ['Yapmadan susmayacağım. Kalk.', 'Kalk ve yap. Şimdi.'],
+        ['Ben bıkmam, sen bıkarsın.', 'Bunu yapamayan adam o hedeflere nasıl ulaşacak? Kalk amk.', 'Gün bitiyor, sen hâlâ yatıyorsun. Yazık lan.']],
+    end: ' Yaptıysan işaretle, susarım.',
+  },
+  kanka: {
+    t: [x => `${x.e} ${x.x}`, x => `👀 «${x.x}» hâlâ bekliyor`, x => `🙃 Hadi ama, «${x.x}»!`, x => `🙏 ${x.lvl}. kez hatırlatıyorum`, x => `😄 Vazgeçmem: «${x.x}» (${x.lvl}. hatırlatma)`],
+    b: [['Zamanı geldi, hadi hallet 💪', 'Şimdi yaparsan aklında kalmaz 🙂'],
+        ['Bir saat oldu, unutmuş olabilir misin? 🙂', 'Küçük bir iş, hemen biter.'],
+        ['Hadi kanka, 1 dakikanı al.', 'Hedeflerine bir adım daha 🚀'],
+        ['Yapana kadar hatırlatacağım 🙂'],
+        ['Bugün bitmeden yapalım, söz mü? 🤝']],
+    end: ' Yaptıysan işaretle 🙂',
+  },
+};
+function nagMessage(items, tone, at, seed, key) {
+  const T = NAG_TONE[tone] || NAG_TONE.brutal;
+  const main = items.slice().sort((a, b) => b.lvl - a.lvl)[0];
+  const topic = NAG_TOPIC.find(c => c.re.test(main.x));
+  main.e = topic ? topic.e : '⏰';
+  const li = Math.min(main.lvl, T.t.length) - 1;
+  const title = main.lvl >= T.t.length ? pick(T.t.slice(T.b.length - 1), seed)(main) : T.t[li](main);
+  // 2. ve 3. tekrarda konuya özel laf, diğerlerinde genel
+  const topicLines = topic && (tone === 'kanka' ? topic.k : topic.b);
+  let body = (topicLines && (main.lvl === 2 || main.lvl === 3)) ? pick(topicLines, seed) : pick(T.b[Math.min(main.lvl, T.b.length) - 1], seed);
+  if (main.lvl >= 4) body = `«${main.x}». ` + body;
+  const others = items.filter(x => x !== main).map(x => `«${x.x}»`);
+  if (others.length) body += ` Ayrıca ${others.join(', ')} de bekliyor.`;
+  return { title, body: body + T.end, url: './', tag: 'nag-' + key };
 }
 
 function nudgeMessage(s, now, t) {
