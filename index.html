@@ -440,9 +440,9 @@ const defaults = () => ({
   xp:0, tasks:[], habits:[], log:{}, // log[date] = {t:tasksDone, m:focusMin, p:pomos}
   stats:{tasks:0,pomos:0}, badges:[], bonus:{},
   spent:0, freezes:0, frozen:{}, freezeChecked:null,
-  prayer:{on:true, city:'577', ilce:'9930', place:'Van', days:{}, done:{}},
+  prayer:{on:false, city:'577', ilce:'9930', place:'Van', days:{}, done:{}},
   routines:[], rskip:{}, sumShown:null, testAt:0,
-  notif:{sum:22, morn:9, mid:16, on:{sum:true, morn:true, mid:true}, subscribed:false, pr:{on:true, pre:true}, nudge:'normal', v2:1, tone:'brutal'},
+  notif:{sum:22, morn:9, mid:16, on:{sum:true, morn:true, mid:true}, subscribed:false, pr:{on:true, pre:true}, nudge:'normal', v2:1, v4:1, tone:'kanka'},
   focus:{work:25,brk:5}, timer:{mode:'work',running:false,endAt:0,left:25*60}, q:0
 });
 let S;
@@ -1247,10 +1247,15 @@ function renderAll(){ renderTop(); showQuote(); renderTasks(); renderHabits(); r
 const cut = dkey(addDays(new Date(),-30)); S.tasks = S.tasks.filter(t=>!t.done || t.doneOn>=cut); save();
 if(!S.waterV){ for(const h of S.habits) if(h.kind!=='avoid' && !h.goal && isWater(h.name)){ h.goal=goalFromName(h.name); h.amt ||= {}; if(h.days[dkey()]) h.amt[dkey()]=h.goal; } S.waterV=1; save(); }
 if(!S.waterNagV){ for(const h of S.habits) if(h.goal && !h.nag){ h.nag=120; h.nagFrom='10:00'; } S.waterNagV=1; save(); }
-if(!S.notif.v3){ // kullanıcının istediği ısrarcı günlük hatırlatmalar (bir kez)
-  const want=[['07:30','Spor çantanı hazırla'],['09:00','Kreatin iç'],['09:00','Vitaminlerini iç']]; let n=0;
-  for(const [at,text] of want) if(!S.routines.some(r=>r.text.toLocaleLowerCase('tr')===text.toLocaleLowerCase('tr'))){ S.routines.push({id:uid(), text, wd:[], on:true, at, nag:60}); n++; }
-  S.notif.v3=1; save(); if(n) setTimeout(()=>toast(`😤 ${n} ısrarcı hatırlatma eklendi`),800);
+if(!S.notif.v4){ // eskiden herkese otomatik eklenen 3 rutini kaldır (bir kez); herkes rutinini kendisi ekler
+  if(S.notif.v3){
+    const auto=[['07:30','Spor çantanı hazırla'],['09:00','Kreatin iç'],['09:00','Vitaminlerini iç']];
+    const isAutoR = x => auto.some(([at,text])=>x.at===at && x.text===text);
+    const ids = S.routines.filter(isAutoR).map(r=>r.id);
+    S.routines = S.routines.filter(r=>!ids.includes(r.id));
+    S.tasks = S.tasks.filter(x=>x.done || !(ids.includes(x.rid) || (x.from==='r' && isAutoR(x))));
+  }
+  S.notif.v4=1; save();
 }
 pickQuote(); pickPQuote(); materializeRoutines(); applyFreezes(); renderAll(); checkBadges();
 const qs=new URLSearchParams(location.search);
