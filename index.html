@@ -348,74 +348,14 @@ canvas#fx{position:fixed;inset:0;pointer-events:none;z-index:25;width:100%;heigh
 <div class="modal" id="modal"><div class="box"><div class="em" id="mEm">🎉</div><h3 id="mTitle"></h3><p id="mText"></p><button class="big" id="mOk">Devam!</button></div></div>
 <canvas id="fx"></canvas>
 
+<script src="quotes.js"></script>
 <script src="sync.js"></script>
 <script>
 (() => {
 const $ = s => document.querySelector(s);
 const KEY = 'motive-v1';
 
-const QUOTES = [
- ["Başlamak için mükemmel olmak zorunda değilsin, ama mükemmel olmak için başlamak zorundasın.","Zig Ziglar"],
- ["Bin millik yolculuk tek bir adımla başlar.","Lao Tzu"],
- ["Disiplin, ne istediğin ile en çok ne istediğin arasında seçim yapmaktır.","Abraham Lincoln"],
- ["Bugün yapabileceğini yarına bırakma.","Atasözü"],
- ["Damlaya damlaya göl olur.","Atasözü"],
- ["İşleyen demir ışıldar.","Atasözü"],
- ["Motivasyon seni başlatır, alışkanlık devam ettirir.","Jim Ryun"],
- ["Küçük günlük gelişmeler zamanla büyük sonuçlar doğurur.","Robin Sharma"],
- ["Yapabileceğine inan, yolun yarısını geçmiş olursun.","Theodore Roosevelt"],
- ["Başarı, her gün tekrarlanan küçük çabaların toplamıdır.","Robert Collier"],
- ["Zor olan başlamaktır; gerisi gelir.","—"],
- ["Erteleme, zamanın hırsızıdır.","Edward Young"],
- ["Yorulduğunda dinlenmeyi öğren, bırakmayı değil.","Banksy"],
- ["Hayal et, planla, harekete geç.","—"],
- ["Odaklandığın şey büyür.","—"],
- ["Bir şeyi yapmanın en iyi yolu, onu yapmaktır.","Amelia Earhart"],
- ["Gelecek, bugün ne yaptığına bağlıdır.","Mahatma Gandhi"],
- ["Kendinle yarış, başkalarıyla değil.","—"],
- ["Mükemmel, iyinin düşmanıdır. Sadece bitir.","Voltaire"],
- ["Sabır acıdır ama meyvesi tatlıdır.","Jean-Jacques Rousseau"],
- ["Hiçbir şey yapmamak, yanlış bir şey yapmaktan daha büyük risktir.","—"],
- ["Kazananlar bırakmaz, bırakanlar kazanmaz.","Vince Lombardi"],
- ["Bugünün acısı, yarının gücüdür.","—"],
- ["Sen düşündüğünden daha güçlüsün.","—"],
- ["Hayatta en hakiki mürşit ilimdir.","Mustafa Kemal Atatürk"],
- ["Ne kadar yavaş gittiğin önemli değil, yeter ki durma.","Konfüçyüs"],
- ["Önce zor olanı yap. Gün kolaylaşır.","Brian Tracy"],
- ["Kurbağayı ye: en zor işi sabah ilk iş bitir.","Mark Twain"],
- ["Bir saatlik odak, bir günlük dağınıklıktan değerlidir.","—"],
- ["Kendine verdiğin sözü tut. Güven böyle inşa edilir.","—"],
- ["Rahat bölgesi güzel bir yer ama orada hiçbir şey büyümez.","—"],
- ["Başarısızlık, yeniden ve daha akıllıca başlama fırsatıdır.","Henry Ford"],
- ["Yarın, bugün başlayanlarındır.","—"],
- ["Engeller, gözünü hedeften ayırdığında gördüğün korkunç şeylerdir.","Henry Ford"],
- ["İyi yapılmış iş, iyi söylenmiş sözden iyidir.","Benjamin Franklin"],
- ["Zaman yok değil, öncelik yok.","—"],
- ["Her usta bir zamanlar acemiydi.","Ralph Waldo Emerson"],
- ["Bugün dünden %1 daha iyi ol.","James Clear"],
- ["Alışkanlıkların, gelecekteki kimliğine verdiğin oylardır.","James Clear"],
- ["Sistemine güven, hedefin kendiliğinden gelir.","James Clear"],
- ["Harekete geçmek, kaygıyı yener.","—"],
- ["Planı olmayan bir hedef sadece bir dilektir.","Antoine de Saint-Exupéry"],
- ["Başkalarının uyuduğu saatlerde çalış, hayal ettiğin hayatı yaşa.","—"],
- ["Sakin ol ve sadece bir sonraki adımı at.","—"],
- ["Yavaş ilerlemek, hiç ilerlememekten iyidir.","—"],
- ["Düşmek yenilgi değildir, yerde kalmak yenilgidir.","—"],
- ["Kendini motive hissetmeyi bekleme. Başla, motivasyon gelir.","—"],
- ["Tek bir doğru karar bütün günü değiştirebilir.","—"],
- ["Bugün ekersen yarın biçersin.","Atasözü"],
- ["Emek olmadan yemek olmaz.","Atasözü"],
- ["Azim, yeteneği her zaman yener.","—"],
- ["Telefonu bırak. Hayatını al.","—"],
- ["Büyük işler, küçük işlerin bir araya gelmesiyle yapılır.","Vincent van Gogh"],
- ["Başarının sırrı, başlamaktır.","Mark Twain"],
- ["Kendine iyi bak; uzun bir yolculuktasın.","—"],
- ["Dün geçti, yarın belirsiz. Bugün senin.","—"],
- ["Yapılacak iş varsa, şimdi en iyi zamandır.","—"],
- ["Korku geçicidir, pişmanlık kalıcı.","—"],
- ["Odaklan. Bitir. Kutla. Tekrarla.","—"],
- ["En iyi yatırım, kendine yaptığın yatırımdır.","Warren Buffett"]
-];
+const QUOTES = self.MOTIVE_QUOTES || [["Damlaya damlaya göl olur.","Atasözü"]]; // quotes.js
 
 const TITLES = ["Çaylak","Kararlı","Azimli","Odaklı","Üretken","Disiplinli","Savaşçı","Usta","Efsane","Durdurulamaz"];
 const BADGES = [
@@ -814,7 +754,7 @@ async function panoState(){
   return { tasks:S.tasks.map(({id,text,day,at,done,doneOn,rid,hid,from,created})=>({id,text,day,at,done,doneOn,rid,hid,from,created})),
     habits:S.habits.map(h=>({id:h.id, name:h.name, kind:h.kind, goal:h.goal, days:recent(h.days,45), slips:recent(h.slips,45), amt:recent(h.amt,3), alog:recent(h.alog,3)})),
     routines:S.routines, rskip:S.rskip, prayer:{on:S.prayer.on, place:S.prayer.place, days:recent(S.prayer.days,0)},
-    sync:{cal:S.sync.cal||'', applied:S.sync.applied||[]},
+    sync:{ver:2, cal:S.sync.cal||'', applied:S.sync.applied||[]}, // ver 2: odak turlarını tanır
     push:sub && {sub, prefs:prefs(), ppt:prayerPushTimes().filter(k=>k>=t), rem:reminders()} };
 }
 var panoT, panoLast='', panoPull=null;
@@ -828,8 +768,9 @@ async function pushPano(force){
   }catch(e){ sy.err=true; if(force) throw e; }
   finally{ if(S.sync===sy){ try{ localStorage.setItem(KEY, JSON.stringify(S)); }catch(e){} renderPano(); } }
 }
-function panoXP(day, n, task, h){ // sessiz XP: puan işaretlendiği güne yazılır
+function panoXP(day, n, task, h, min){ // sessiz XP: puan işaretlendiği güne yazılır
   S.xp=Math.max(0,S.xp+n); const l=dayLog(day); l.x=(l.x||0)+n;
+  if(min){ l.p++; l.m+=min; S.stats.pomos++; } // panoda biten odak turu
   if(task){ l.t=Math.max(0,l.t+task); S.stats.tasks=Math.max(0,S.stats.tasks+task); }
   if(h){ const st=streakOf(h), bk=h.id+':'+day; h.best=Math.max(h.best||0,st);
     if(st>0 && st%7===0 && !S.bonus[bk]){ S.bonus[bk]=1; S.xp+=50; l.x+=50; } }

@@ -1,6 +1,6 @@
 importScripts('sync.js');
-const CACHE = 'motive-v14';
-const FILES = ['./', 'index.html', 'manifest.webmanifest', 'sync.js', 'pano.html', 'manifest-pano.webmanifest', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
+const CACHE = 'motive-v15';
+const FILES = ['./', 'index.html', 'manifest.webmanifest', 'sync.js', 'quotes.js', 'pano.html', 'manifest-pano.webmanifest', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting()));

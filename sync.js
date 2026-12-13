@@ -74,11 +74,13 @@
   }
 
   // Panoda yapılan bir işlemi verilen duruma uygular. Pano kendi ekranı için, telefon asıl kayıt için kullanır.
-  // xp(gün, puan, görevMi) sadece telefonda verilir. Dönüş: bir şey değiştiyse true.
+  // xp(gün, puan, görev, alışkanlık, odakDk) sadece telefonda verilir. Dönüş: bir şey değiştiyse true.
   //  {t:'task', tid, rid, text, day, on, v}  day: görevin günü, on: işaretlendiği gün
   //  {t:'habit', hid, text, day, v} · {t:'water', hid, text, day, ml, v} · {t:'add', tid, text, at, day} · {t:'cal', url}
+  //  {t:'focus', day, min}: panoda biten odak turu (telefon durumunda sync.ver >= 2 ise gönderilir)
   function applyOp(S, op, xp = () => {}) {
     if (op.t === 'cal') { S.sync ||= {}; S.sync.cal = op.url || ''; return true; }
+    if (op.t === 'focus') { if (!(op.min > 0)) return false; xp(op.day, 25, 0, null, op.min); return true; }
     if (op.t === 'add') {
       if (S.tasks.some(x => x.id === op.tid)) return false;
       const x = { id: op.tid, text: op.text, done: false, day: op.day, created: op.ts || Date.now() }; if (op.at) x.at = op.at;

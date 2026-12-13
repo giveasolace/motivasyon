@@ -26,15 +26,35 @@ button{border:0;background:none;cursor:pointer;padding:0}
 
 .left{display:flex;flex-direction:column}
 #clock{font-size:min(10.4vw,30vh);line-height:.95;font-weight:700;letter-spacing:-.03em;font-variant-numeric:tabular-nums}
-#date{font-size:20px;font-weight:600;margin-top:8px}
+#mid{display:flex;justify-content:space-between;align-items:flex-start;gap:8px;margin-top:8px}
+#date{font-size:20px;font-weight:600}
+#wx{text-align:right;font-size:22px;font-weight:700;line-height:1.2;font-variant-numeric:tabular-nums;white-space:nowrap}
+#wx small{display:block;font-size:14px;font-weight:500;color:var(--muted);line-height:1.4}
+#wx.ask{font-size:14px;font-weight:600;color:var(--blue);white-space:normal;max-width:90px;min-height:44px}
+#rain{font-size:14px;color:var(--blue);font-weight:600;margin-top:4px}
+#foc{margin-top:8px}
+#foc p{margin:0 0 10px;font-size:20px;font-weight:600}
+#foc p span{color:var(--muted);font-weight:500}
+#foc .btn{padding:11px 16px}
+.run #clock{color:var(--accent)} .run.brk #clock{color:var(--good)}
+.wk{display:grid;grid-template-columns:repeat(7,1fr);gap:6px;text-align:center;margin:14px 0}
+.wk div{font-size:14px;color:var(--muted);font-variant-numeric:tabular-nums}
+.wk b{display:block;color:var(--text);font-size:16px}
+.wk i{display:block;font-style:normal;font-size:28px;margin:4px 0}
+.hit{display:block;width:100%;text-align:left;padding:12px;border-bottom:1px solid var(--line);font-size:16px}
+.hit span{color:var(--muted)}
 #date small{display:block;font-size:20px;color:var(--muted);font-weight:500}
 .next{margin-top:auto;border-left:3px solid var(--accent);padding:2px 0 2px 12px}
 .next small{display:block;color:var(--muted);font-size:14px}
 .next b{display:block;font-size:17px;line-height:1.25;max-height:2.5em;overflow:hidden}
+.next.q{border:0;padding:0}
+.next.q b{font-size:16px;font-weight:500;line-height:1.35;max-height:none}
+.next.q b.long{font-size:14px}
 .foot{display:flex;align-items:center;gap:10px;margin-top:12px;font-size:14px;color:var(--muted);min-height:32px}
 .next[hidden] + .foot{margin-top:auto}
 .foot span{flex:1;min-width:0;line-height:1.3}
-#gear{width:44px;height:32px;font-size:19px;color:var(--muted);flex:none}
+#gear,#tom{width:44px;height:36px;font-size:19px;color:var(--muted);flex:none}
+#tom{margin-right:-10px}
 
 .cal{display:flex;flex-direction:column}
 .calhead{display:flex;align-items:center;justify-content:space-between;height:36px}
@@ -100,9 +120,11 @@ button{border:0;background:none;cursor:pointer;padding:0}
 <body>
 <main id="pano" hidden>
   <section class="left">
-    <div id="clock"></div><div id="date"></div>
+    <div id="clock"></div>
+    <div id="mid"><div id="date"></div><button id="wx" aria-label="Hava durumu"></button></div><div id="rain"></div>
+    <div id="foc" hidden><p id="fTxt"></p><div class="f"><button class="btn" id="fPause"></button><button class="btn alt" id="fStop">Bitir</button></div></div>
     <div class="next" id="next"></div>
-    <div class="foot"><span id="foot"></span><button id="gear" aria-label="Ayarlar">⚙︎</button></div>
+    <div class="foot"><span id="foot"></span><button id="tom" aria-label="Odak sayacı">🍅</button><button id="gear" aria-label="Ayarlar">⚙︎</button></div>
   </section>
   <section class="cal">
     <div class="calhead"><button id="prev" aria-label="Önceki ay">‹</button><b id="month"></b><button id="nextM" aria-label="Sonraki ay">›</button></div>
@@ -115,13 +137,15 @@ button{border:0;background:none;cursor:pointer;padding:0}
 </main>
 <div class="over" id="over" hidden><div class="panel" id="panel"></div></div>
 <div id="dim"></div><div id="toast"></div>
+<script src="quotes.js"></script>
 <script src="sync.js"></script>
 <script>
 (() => {
 const M = MSync, KEY = 'motive-pano-v1', $ = s => document.querySelector(s);
 const { pad, dkey, addDays } = M, today = () => dkey();
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-// P: code, v/at (telefonun son durumu), base (o durum), srv (sunucuda bekleyen işlemler), queue (gönderilemeyenler), ev (takvim önbelleği)
+// P: code, v/at (telefonun son durumu), base (o durum), srv (sunucuda bekleyen işlemler), queue (gönderilemeyenler), ev (takvim önbelleği),
+//    wx (hava için seçilen yer), wxd (son tahmin), tm (odak sayacı)
 let P; try { P = JSON.parse(localStorage.getItem(KEY) || '{}'); } catch (e) { P = {}; }
 P.srv ||= []; P.queue ||= []; P.ev ||= {}; P.dim ??= true;
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(P)); } catch (e) {} };
@@ -136,6 +160,8 @@ function rebuild() {
   V = JSON.parse(JSON.stringify(P.base));
   for (const o of pending()) try { M.applyOp(V, o); } catch (e) {}
 }
+// odak turunu eski sürüm telefon tanımaz ve kaybeder; telefon güncellenene kadar burada beklet
+const ready = o => o.t !== 'focus' || ((P.base && P.base.sync && P.base.sync.ver) || 1) >= 2;
 let busy = null, again = false;
 function sync() { // sıradakileri gönder, sonra oku; tek seferde bir tane
   if (!P.code) return Promise.resolve();
@@ -143,10 +169,11 @@ function sync() { // sıradakileri gönder, sonra oku; tek seferde bir tane
   const code = P.code;
   return busy = (async () => {
     try {
-      while (P.queue.length) { const o = P.queue[0]; await M.sendOp(code, o); if (P.code !== code) return; P.queue.shift(); P.srv.push(o); save(); }
+      for (let o; (o = P.queue.find(ready));) { await M.sendOp(code, o); if (P.code !== code) return; P.queue.splice(P.queue.indexOf(o), 1); P.srv.push(o); save(); }
       const r = await M.read(code, P.v); if (P.code !== code) return;
       if (r.state) { P.base = r.state; P.v = r.v; }
       P.at = r.at; P.srv = r.ops.filter(o => !o.bad); online = true; gone = false; save();
+      if (P.queue.some(ready)) again = true;
     } catch (e) { if (P.code !== code) return; if (e.status === 404) gone = true; else online = false; }
     rebuild(); render();
   })().finally(() => { busy = null; if (again) { again = false; sync(); } });
@@ -251,17 +278,118 @@ $('#grid').onclick = e => { const b = e.target.closest('[data-d]'); if (!b) retu
 const move = n => { calM = new Date(calM.getFullYear(), calM.getMonth() + n, 1); render(); if (!P.ev[mKey(calM)]) loadCal(); };
 $('#prev').onclick = () => move(-1); $('#nextM').onclick = () => move(1);
 
+// ---------- hava (Open-Meteo, anahtarsız) ----------
+const WX = [[[0], '☀️', 'Açık'], [[1, 2], '🌤️', 'Az bulutlu'], [[3], '☁️', 'Bulutlu'], [[45, 48], '🌫️', 'Sisli'], [[51, 53, 55, 56, 57], '🌦️', 'Çiseleme'],
+  [[61, 63, 65, 66, 67, 80, 81, 82], '🌧️', 'Yağmurlu'], [[71, 73, 75, 77, 85, 86], '🌨️', 'Karlı'], [[95, 96, 99], '⛈️', 'Fırtınalı']];
+const wxOf = (c, night) => { const w = WX.find(([l]) => l.includes(c)) || [0, '🌡️', '']; return [night && c === 0 ? '🌙' : night && c < 3 ? '☁️' : w[1], w[2]]; };
+let wxTry = 0;
+async function loadWx(force) { // 30 dakikada bir; olmazsa 5 dakikada bir yeniden dener
+  const w = P.wx, now = Date.now(); if (!w || (!force && ((P.wxd && now - P.wxd.at < 1800000) || now - wxTry < 300000))) return;
+  wxTry = now;
+  try {
+    const r = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${w.lat}&longitude=${w.lon}&current=temperature_2m,weather_code,is_day&hourly=precipitation_probability,weather_code&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&forecast_days=7&timezone=auto`, { cache: 'no-store' });
+    const j = await r.json(); if (!r.ok || !j.current || !j.daily || !j.hourly) throw 0; if (P.wx !== w) return;
+    P.wxd = { at: Date.now(), t: j.current.temperature_2m, c: j.current.weather_code, day: !!j.current.is_day,
+      h: j.hourly.time.slice(0, 48).map((k, i) => [k, j.hourly.precipitation_probability[i], j.hourly.weather_code[i]]),
+      d: j.daily.time.map((k, i) => [k, j.daily.weather_code[i], Math.round(j.daily.temperature_2m_max[i]), Math.round(j.daily.temperature_2m_min[i]), j.daily.precipitation_probability_max[i]]) };
+    save(); renderLeft();
+  } catch (e) { renderLeft(); }
+}
+const wxFresh = () => P.wx && P.wxd && Date.now() - P.wxd.at < 3 * 3600000;
+function renderWx() {
+  const b = $('#wx'), w = P.wxd; let rain = '';
+  b.className = wxFresh() ? '' : 'ask';
+  if (!P.wx) b.textContent = 'Hava için şehir seç';
+  else if (!wxFresh()) b.textContent = wxTry ? 'Hava alınamadı' : '';
+  else {
+    const t = today(), d = w.d.find(x => x[0] === t), hour = t + 'T' + pad(new Date().getHours()) + ':00';
+    b.innerHTML = `${wxOf(w.c, !w.day)[0]} ${Math.round(w.t)}°${d ? `<small>${d[2]}° / ${d[3]}°</small>` : ''}`;
+    const r = w.h.find(([k, pr]) => k >= hour && k.startsWith(t) && pr >= 50);
+    if (r) { const snow = [71, 73, 75, 77, 85, 86].includes(r[2]); rain = `${snow ? '❄️' : '☔'} ${r[0] === hour ? 'Şu sıralar' : r[0].slice(11) + ' civarı'} ${snow ? 'kar' : 'yağmur'}`; }
+  }
+  $('#rain').textContent = rain;
+}
+$('#wx').onclick = () => {
+  if (!P.wx) return settings('', 'wx');
+  if (!wxFresh()) { loadWx(true); return toast('Hava yenileniyor…'); }
+  openPanel(`<h2>${esc(P.wx.name)} · 7 gün</h2><div class="wk">${P.wxd.d.map(([k, c, hi, lo, pr]) => `<div><b>${k === today() ? 'Bugün' : new Date(k + 'T12:00').toLocaleDateString('tr-TR', { weekday: 'short' })}</b><i>${wxOf(c)[0]}</i><b>${hi}°</b>${lo}°<br>${pr >= 20 ? '💧%' + pr : '&nbsp;'}</div>`).join('')}</div>
+    <div class="row" style="justify-content:space-between;align-items:center"><span style="color:var(--muted);font-size:14px">Kaynak: Open-Meteo</span><button class="btn" id="wk">Kapat</button></div>`);
+  $('#wk').onclick = closePanel;
+};
+function wxSearch() { // ayarlar penceresindeki şehir arama
+  const pr = V && V.prayer.on && V.prayer.place; if (!P.wx && pr) $('#wi').value = pr;
+  $('#wf').onsubmit = async e => {
+    e.preventDefault(); const q = $('#wi').value.trim(), box = $('#wr'); if (q.length < 2) return; box.textContent = 'Aranıyor…';
+    try {
+      const j = await (await fetch(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(q)}&count=10&language=tr`)).json();
+      const l = (j.results || []).filter(x => /^PPL/.test(x.feature_code || '')).sort((a, b) => (b.country_code === 'TR') - (a.country_code === 'TR')).slice(0, 5);
+      if (!l.length) { box.textContent = 'Bulunamadı. Sadece şehir ya da ilçe adını yaz.'; return; }
+      box.innerHTML = l.map((x, i) => `<button class="hit" type="button" data-n="${i}">${esc(x.name)} <span>${esc([x.admin2, x.admin1].filter((a, n, all) => a && a !== x.name && all.indexOf(a) === n).concat(x.country_code === 'TR' ? [] : [x.country || '']).join(', '))}</span></button>`).join('');
+      box.onclick = ev => { const b = ev.target.closest('[data-n]'); if (!b) return; const x = l[+b.dataset.n];
+        P.wx = { name: x.name, lat: +x.latitude.toFixed(3), lon: +x.longitude.toFixed(3) }; delete P.wxd; save(); loadWx(true); renderLeft(); closePanel(); toast(`Hava: ${x.name} ✓`); };
+    } catch (x) { box.textContent = 'Aranamadı, interneti kontrol et.'; }
+  };
+}
+
+// ---------- odak sayacı ----------
+// P.tm: {mode:'work'|'brk', w, b (dk), end (çalışırken bitiş anı) ya da left (duraklatılmışken kalan ms)}
+let actx; function unlockAudio() { try { actx ||= new (window.AudioContext || window.webkitAudioContext)(); if (actx.state !== 'running') actx.resume(); } catch (e) {} }
+function beep() {
+  try { if (!actx) return; [0, .25, .5, 1.2, 1.45, 1.7].forEach((t, i) => { const o = actx.createOscillator(), g = actx.createGain(), s = actx.currentTime + t; o.frequency.value = [660, 880, 1320][i % 3];
+    g.gain.setValueAtTime(0, s); g.gain.linearRampToValueAtTime(.3, s + .02); g.gain.exponentialRampToValueAtTime(.001, s + .4); o.connect(g).connect(actx.destination); o.start(s); o.stop(s + .45); }); } catch (e) {}
+}
+function startFocus(w, b) { unlockAudio(); P.tm = { mode: 'work', w, b, end: Date.now() + w * 60000 }; save(); closePanel(); render(); }
+function tickFocus() {
+  const now = Date.now(); let done = '', late = 0;
+  while (P.tm && P.tm.end && P.tm.end <= now) { // sayfa kapalıyken bitmiş olabilir: sırayla ilerlet
+    const { mode, w, b, end } = P.tm; late = now - end; done = mode;
+    if (mode === 'work') { P.tm = { mode: 'brk', w, b, end: end + b * 60000 }; act({ t: 'focus', day: dkey(new Date(end)), min: w }); }
+    else P.tm = null;
+    save();
+  }
+  if (done) {
+    render();
+    if (late < 60000) {
+      beep(); lastTouch = now; const work = done === 'work', tm = P.tm;
+      if (!$('#over').hidden) toast(work ? '🍅 Odak bitti, mola zamanı' : 'Mola bitti');
+      else {
+        openPanel(`<h2>${work ? '🍅 Odak bitti!' : '☕ Mola bitti'}</h2><p>${work ? `Helal olsun. +25 XP, ${tm ? tm.b : 5} dakika mola başladı.` : 'Bir tur daha?'}</p><div class="f">${work ? '' : '<button class="btn" id="fa">Bir tur daha</button>'}<button class="btn ${work ? '' : 'alt'}" id="fk">Tamam</button></div>`);
+        $('#fk').onclick = closePanel; if ($('#fa')) $('#fa').onclick = () => startFocus(P.lastF ? P.lastF[0] : 25, P.lastF ? P.lastF[1] : 5);
+      }
+    }
+  }
+  if (P.tm) renderClock();
+}
+function renderClock() {
+  const n = new Date(), tm = P.tm, l = $('.left'); l.classList.toggle('run', !!tm); l.classList.toggle('brk', !!tm && tm.mode === 'brk');
+  $('#mid').hidden = $('#rain').hidden = !!tm; $('#foc').hidden = !tm; $('#tom').hidden = !!tm;
+  if (!tm) { $('#clock').textContent = hhmm(n); return; }
+  const s = Math.max(0, Math.ceil((tm.end ? tm.end - n : tm.left) / 1000));
+  $('#clock').textContent = pad(Math.floor(s / 60)) + ':' + pad(s % 60);
+  $('#fTxt').innerHTML = `${tm.mode === 'brk' ? 'Mola' : tm.end ? 'Odak' : 'Duraklatıldı'} <span>· saat ${hhmm(n)}</span>`;
+  $('#fPause').textContent = tm.end ? 'Duraklat' : 'Devam et';
+}
+$('#tom').onclick = () => {
+  openPanel(`<h2>🍅 Odak sayacı</h2><p>Süreyi seç, sayaç hemen başlar. Bitince mola kendiliğinden gelir, +25 XP telefonuna işlenir.</p><div class="f">${[[25, 5], [50, 10], [15, 3]].map(([w, b]) => `<button class="btn" data-w="${w}" data-b="${b}">${w} dk</button>`).join('')}<button class="btn alt" id="fk">Vazgeç</button></div>`);
+  $('#fk').onclick = closePanel;
+  $('#panel').querySelectorAll('[data-w]').forEach(x => x.onclick = () => { P.lastF = [+x.dataset.w, +x.dataset.b]; startFocus(...P.lastF); });
+};
+$('#fPause').onclick = () => { const tm = P.tm; if (!tm) return; unlockAudio(); if (tm.end) { tm.left = Math.max(1000, tm.end - Date.now()); delete tm.end; } else { tm.end = Date.now() + tm.left; delete tm.left; } save(); renderClock(); };
+$('#fStop').onclick = () => { const w = P.tm && P.tm.mode === 'work'; P.tm = null; save(); render(); toast(w ? 'Tur yarıda bırakıldı, yazılmadı' : 'Mola bitirildi'); };
+
 // ---------- sol sütun ----------
 const PV = [['imsak', 'İmsak'], ['gunes', 'Güneş'], ['ogle', 'Öğle'], ['ikindi', 'İkindi'], ['aksam', 'Akşam'], ['yatsi', 'Yatsı']];
 const inTxt = m => m < 60 ? `${m} dk sonra` : `${Math.floor(m / 60)} sa${m % 60 ? ` ${m % 60} dk` : ''} sonra`;
 function renderLeft() {
   const n = new Date(), t = today(), now = hhmm(n), up = [];
-  $('#clock').textContent = now;
+  renderClock(); renderWx();
   $('#date').innerHTML = `${n.toLocaleDateString('tr-TR', { weekday: 'long' })}<small>${n.toLocaleDateString('tr-TR', { day: 'numeric', month: 'long', year: 'numeric' })}</small>`;
   for (const e of P.ev[mKey(n)] || []) if (!e.d1 && e.s > +n && e.s < +addDays(new Date(t + 'T00:00'), 2)) up.push({ at: e.s, text: e.t });
   for (const x of tasksOn(t)) if (!x.done && !x.late && x.at > now) up.push({ at: +new Date(t + 'T' + x.at), text: x.text });
   const x = up.sort((a, b) => a.at - b.at)[0], tom = x && dkey(new Date(x.at)) !== t;
-  $('#next').hidden = !x;
+  const Q = self.MOTIVE_QUOTES || [], q = !x && Q.length ? Q[(Math.floor((+n - n.getTimezoneOffset() * 60000) / 3600000) * 7) % Q.length] : null; // saatte bir değişir
+  $('#next').hidden = !x && !q; $('#next').classList.toggle('q', !!q);
+  if (q) $('#next').innerHTML = `<b class="${q[0].length > 95 ? 'long' : ''}">“${esc(q[0])}”</b>${q[1] && q[1] !== '—' ? `<small>${esc(q[1])}</small>` : ''}`;
   if (x) $('#next').innerHTML = `<small>${tom ? 'Yarın ' : ''}${hhmm(x.at)}${tom ? '' : ' · ' + inTxt(Math.ceil((x.at - n) / 60000))}</small><b>${esc(x.text)}</b>`;
   let f = '';
   if (gone) f = '⚠️ Bağlantı kesilmiş. Ayarlardan yeniden bağla.';
@@ -289,8 +417,8 @@ function pairPanel(err, typed) {
     if (!code) return pairPanel('Kod 16 karakterdir ve içinde 0, 1, I, L, O bulunmaz. Yanlış okunan bir karakter olabilir.', raw);
     try {
       const r = await M.read(code, '');
-      P = { code, v: r.v, at: r.at, base: r.state, srv: r.ops.filter(o => !o.bad), queue: [], ev: {}, dim: true };
-      online = true; gone = false; save(); rebuild(); closePanel(); render(); loadCal(); keepAwake(); toast('Bağlandı ✓');
+      P = { code, v: r.v, at: r.at, base: r.state, srv: r.ops.filter(o => !o.bad), queue: [], ev: {}, dim: P.dim, wx: P.wx, wxd: P.wxd, calKey: P.calKey };
+      online = true; gone = false; save(); rebuild(); closePanel(); render(); loadCal(); loadWx(); keepAwake(); toast('Bağlandı ✓');
     } catch (x) { pairPanel(x.status === 404 ? 'Bu kodla bir telefon bulunamadı. Telefonda Motive’i açıp kodu kontrol et.' : 'Bağlanılamadı. İnterneti kontrol edip tekrar dene.', raw); }
   };
 }
@@ -301,10 +429,12 @@ $('#addBtn').onclick = () => {
 };
 const CAL_RE = /^https:\/\/script\.google\.com\/(?:a\/[^/]+\/)?macros\/(?:u\/\d+\/)?s\/[\w-]+\/exec$/;
 $('#gear').onclick = () => settings();
-function settings(msg) {
+function settings(msg, focus) {
   const cal = V && V.sync && V.sync.cal;
   openPanel(`<h2>Ayarlar</h2>
     <div class="row"><button class="btn alt" id="sd">Gece karartma (23–07): ${P.dim ? 'açık' : 'kapalı'}</button><button class="btn alt" id="sx">Bu panoyu ayır</button><button class="btn" id="sk">Kapat</button></div>
+    <h3>Hava durumu: ${P.wx ? esc(P.wx.name) : 'şehir seçilmedi'}</h3>
+    <form class="f" id="wf"><input id="wi" placeholder="Şehir ya da ilçe ara" aria-label="Şehir ya da ilçe" autocomplete="off" enterkeyhint="search"><button class="btn">Ara</button></form><div id="wr" style="color:var(--muted);font-size:15px;margin-top:8px"></div>
     <h3>Google Takvim: ${cal ? 'bağlı ✓' : 'bağlı değil'}</h3>
     <p>Bilgisayarda yapması daha kolay: bu sayfayı orada açıp aynı kodla bağlan. Bir kez yapman yeterli, buraya da gelir.</p>
     <p>1. Scripti kopyala, <a href="https://script.google.com/home/projects/create" target="_blank" rel="noopener">script.google.com</a>’daki yeni projeye yapıştır, kaydet.<br>
@@ -314,10 +444,10 @@ function settings(msg) {
     <form class="f" id="cf"><input id="ci" placeholder="https://script.google.com/macros/s/…/exec" aria-label="Takvim adresi" autocomplete="off" autocapitalize="off"><button class="btn">Bağla</button></form>
     <p class="err" id="cm">${msg || ''}</p>`);
   const say = m => { $('#cm').textContent = m; };
-  $('#sk').onclick = closePanel;
+  $('#sk').onclick = closePanel; wxSearch(); if (focus === 'wx') $('#wi').focus();
   $('#sd').onclick = () => { P.dim = !P.dim; save(); dim(); settings(); };
   let sure = false;
-  $('#sx').onclick = e => { if (!sure) { sure = true; e.target.textContent = 'Emin misin? Tekrar dokun'; return; } P = { srv: [], queue: [], ev: {}, dim: true }; save(); V = null; render(); pairPanel(); };
+  $('#sx').onclick = e => { if (!sure) { sure = true; e.target.textContent = 'Emin misin? Tekrar dokun'; return; } P = { srv: [], queue: [], ev: {}, dim: P.dim, wx: P.wx, wxd: P.wxd, calKey: P.calKey }; save(); V = null; render(); pairPanel(); };
   $('#sc').onclick = async () => {
     try {
       const src = await (await fetch('takvim.gs', { cache: 'no-store' })).text();
@@ -342,23 +472,24 @@ function settings(msg) {
 // ---------- sürekli açık ekran ----------
 let lock = null, lastMin = '';
 async function keepAwake() { try { if (!document.hidden && (!lock || lock.released)) lock = await navigator.wakeLock.request('screen'); } catch (e) {} }
-function dim() { const h = new Date().getHours(); $('#dim').classList.toggle('on', !!P.dim && !!P.code && (h >= 23 || h < 7) && Date.now() - lastTouch > 30000); }
+function dim() { const h = new Date().getHours(); $('#dim').classList.toggle('on', !!P.dim && !!P.code && !(P.tm && P.tm.end) && (h >= 23 || h < 7) && Date.now() - lastTouch > 30000); }
 addEventListener('pointerdown', () => { lastTouch = Date.now(); dim(); keepAwake(); }, true);
-addEventListener('online', () => sync());
-document.addEventListener('visibilitychange', () => { if (!document.hidden) { keepAwake(); sync().then(() => loadCal()); } });
+addEventListener('online', () => { sync(); loadWx(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { keepAwake(); loadWx(); sync().then(() => loadCal()); } });
 setInterval(() => {
   if (!P.code) return;
+  tickFocus();
   const t = today(), m = hhmm(new Date()), idle = Date.now() - lastTouch > 60000;
   if (shown !== t) { if (sel === shown || idle) sel = t; shown = t; calM = firstOf(new Date()); rebuild(); render(); loadCal(); }
   else if (idle && (sel !== t || mKey(calM) !== t.slice(0, 7))) { sel = t; calM = firstOf(new Date()); render(); }
-  if (m !== lastMin) { lastMin = m; renderLeft(); if (idle) renderList(); }
+  if (m !== lastMin) { lastMin = m; loadWx(); renderLeft(); if (idle) renderList(); }
   dim();
 }, 1000);
 setInterval(() => { if (!document.hidden) sync(); }, 30000);
 setInterval(() => { if (!document.hidden) loadCal(firstOf(new Date())); }, 300000);
 
 rebuild(); render(); keepAwake();
-if (P.code) sync().then(() => loadCal()); else pairPanel();
+if (P.code) { loadWx(); sync().then(() => loadCal()); } else pairPanel();
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
   const had = !!navigator.serviceWorker.controller; let re = false;
   navigator.serviceWorker.addEventListener('controllerchange', () => { if (had && !re) { re = true; location.reload(); } });
