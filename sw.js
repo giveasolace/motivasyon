@@ -1,5 +1,6 @@
-const CACHE = 'motive-v13';
-const FILES = ['./', 'index.html', 'manifest.webmanifest', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
+importScripts('sync.js');
+const CACHE = 'motive-v14';
+const FILES = ['./', 'index.html', 'manifest.webmanifest', 'sync.js', 'pano.html', 'manifest-pano.webmanifest', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting()));
@@ -275,8 +276,33 @@ function buildMessage(s) {
   return { title: '🌙 Günün özeti', body: `${s.done}/${s.total} görev · ${s.m} dk odak · +${Math.max(0, s.x)} XP${s.aTotal ? ` · 🚫 ${s.aClean}/${s.aTotal} temiz` : ''}. Yarını planla →`, url: './?ozet=1' };
 }
 
+// Masaüstü panosunda yapılıp bu telefona henüz işlenmemiş işleri özete kat (en fazla 2,5 sn; olmazsa eldeki özetle devam)
+async function withPano(s) {
+  try {
+    const sy = s && await kv('sync'); if (!sy || !sy.code) return s;
+    const seen = new Set(sy.applied || []), t = MSync.dkey();
+    const all = await Promise.race([MSync.read(sy.code, 'sw', 2500), new Promise((_, r) => setTimeout(() => r(new Error('zaman')), 2500))]);
+    const ops = all.ops.filter(o => !o.bad && o.id && !seen.has(o.id) && seen.add(o.id));
+    if (!ops.length) return s;
+    s.rem = MSync.remWith(s.rem, ops);
+    if (s.date !== t && ops.some(o => o.day === t || o.on === t)) { // telefonda bugün açılmadı ama pano kullanılıyor: özeti bugüne çevir
+      const p = (s.plan && s.plan[t]) || { n: 0, r: [], first: '' };
+      s.date = t; s.total = p.n + p.r.length; s.done = 0; s.first = p.first || p.r[0] || ''; s.pend = p.first ? [p.first] : []; s.m = 0; s.x = 0;
+      for (const h of s.habits || []) { h.d = false; h.a = 0; }
+    }
+    for (const o of ops) {
+      if (o.day !== t && o.on !== t) continue;
+      const h = (s.habits || []).find(h => h.n === o.text);
+      if (o.t === 'habit' && h) h.d = !!o.v;
+      if (o.t === 'water' && h) { h.a = Math.max(0, (h.a || 0) + o.ml); h.d = !!o.v; }
+      if (o.t === 'task' && o.v) s.pend = (s.pend || []).filter(x => x !== o.text);
+    }
+  } catch (e) {}
+  return s;
+}
+
 self.addEventListener('push', e => {
-  e.waitUntil(Promise.all([readSnap(), kv('lastNudge')]).then(([s, last]) => {
+  e.waitUntil(Promise.all([readSnap().then(withPano), kv('lastNudge')]).then(([s, last]) => {
     if (s) s._last = last || {};
     const ms = buildMessages(s), n = ms.find(m => m.tag === 'nudge');
     return Promise.all([n ? kv('lastNudge', { ids: [n.id || '', ...((s && s._last && s._last.ids) || [])].slice(0, 5), title: n.title, at: Date.now() }) : null, ...ms.map(m =>

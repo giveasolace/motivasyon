@@ -1,0 +1,370 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<title>Motive Pano</title>
+<meta name="theme-color" content="#0b0b0f">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Pano">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-192.png">
+<link rel="manifest" href="manifest-pano.webmanifest">
+<style>
+:root{color-scheme:dark;--bg:#0b0b0f;--card:#17171e;--text:#f4f4f7;--muted:#9d9dab;--line:#2a2a35;--accent:#ff7a4d;--good:#22b573;--blue:#4a94ff}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+[hidden]{display:none!important}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--text);overflow:hidden;overscroll-behavior:none;
+  font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,sans-serif;-webkit-font-smoothing:antialiased;user-select:none;-webkit-user-select:none}
+button,input{font:inherit;color:inherit}
+button{border:0;background:none;cursor:pointer;padding:0}
+#pano{height:100vh;height:100dvh;display:grid;grid-template-columns:34fr 33fr 33fr;gap:18px;
+  padding:calc(env(safe-area-inset-top) + 14px) max(env(safe-area-inset-right),16px) calc(env(safe-area-inset-bottom) + 10px) max(env(safe-area-inset-left),16px)}
+#pano>*{min-width:0;min-height:0}
+
+.left{display:flex;flex-direction:column}
+#clock{font-size:min(10.4vw,30vh);line-height:.95;font-weight:700;letter-spacing:-.03em;font-variant-numeric:tabular-nums}
+#date{font-size:20px;font-weight:600;margin-top:8px}
+#date small{display:block;font-size:20px;color:var(--muted);font-weight:500}
+.next{margin-top:auto;border-left:3px solid var(--accent);padding:2px 0 2px 12px}
+.next small{display:block;color:var(--muted);font-size:14px}
+.next b{display:block;font-size:17px;line-height:1.25;max-height:2.5em;overflow:hidden}
+.foot{display:flex;align-items:center;gap:10px;margin-top:12px;font-size:14px;color:var(--muted);min-height:32px}
+.next[hidden] + .foot{margin-top:auto}
+.foot span{flex:1;min-width:0;line-height:1.3}
+#gear{width:44px;height:32px;font-size:19px;color:var(--muted);flex:none}
+
+.cal{display:flex;flex-direction:column}
+.calhead{display:flex;align-items:center;justify-content:space-between;height:36px}
+.calhead b{font-size:17px}
+.calhead button{width:44px;height:36px;font-size:26px;line-height:1;color:var(--muted)}
+.grid{flex:1;display:grid;grid-template-columns:repeat(7,1fr);grid-template-rows:22px repeat(6,1fr);text-align:center}
+.grid span{font-size:12px;color:var(--muted);font-weight:600}
+.grid button{position:relative;font-size:16px;font-weight:600;border-radius:12px;font-variant-numeric:tabular-nums;padding-bottom:6px}
+.grid .past{color:var(--muted)}
+.grid .oth{opacity:.28}
+.grid .sel{background:var(--card);box-shadow:inset 0 0 0 1.5px var(--muted)}
+.grid .tod{background:var(--accent);color:#1b0d07;box-shadow:none}
+.grid i{position:absolute;left:0;right:0;bottom:5px;display:flex;gap:3px;justify-content:center}
+.grid i u{width:5px;height:5px;border-radius:50%;background:var(--accent)}
+.grid .tod i u{background:#1b0d07!important}
+
+.day{display:flex;flex-direction:column}
+.dayhead{display:flex;align-items:center;justify-content:space-between;height:36px;gap:8px}
+.dayhead b{font-size:17px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#addBtn{width:44px;height:36px;border-radius:12px;background:var(--card);color:var(--accent);font-size:24px;line-height:1;flex:none}
+#list{flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch;margin-top:4px;scrollbar-width:none}
+#list::-webkit-scrollbar{display:none}
+.it{display:flex;align-items:center;gap:10px;min-height:44px;padding:5px 0;border-bottom:1px solid var(--line);width:100%;text-align:left}
+.it:last-child{border-bottom:0}
+.it .tx{flex:1;min-width:0;font-size:16px;line-height:1.25;overflow-wrap:anywhere}
+.it small{display:block;font-size:13px;color:var(--muted);font-variant-numeric:tabular-nums}
+.it .ev{width:4px;align-self:stretch;border-radius:4px;flex:none;margin:2px 11px}
+.chk{width:26px;height:26px;border-radius:50%;border:2px solid #6a6a7c;flex:none;display:grid;place-items:center}
+.done .chk{background:var(--good);border-color:var(--good)}
+.done .chk::after{content:"";width:7px;height:12px;border:solid #fff;border-width:0 3px 3px 0;transform:rotate(45deg) translate(-1px,-1px)}
+.done .tx,.gone .tx{color:var(--muted)}
+.done .tx{text-decoration:line-through}
+.ro .chk{border-style:dashed}
+.wb{background:var(--card);border-radius:12px;height:38px;padding:0 12px;font-size:14px;font-weight:700;color:var(--blue);flex:none}
+.empty{color:var(--muted);font-size:15px;padding:18px 0;line-height:1.45}
+
+.over{position:fixed;inset:0;background:rgba(5,5,8,.8);z-index:5;display:flex;justify-content:center;align-items:flex-start;overflow:auto;
+  padding:calc(env(safe-area-inset-top) + 12px) max(env(safe-area-inset-right),16px) 16px max(env(safe-area-inset-left),16px)}
+.panel{background:var(--card);border-radius:20px;padding:18px;width:100%;max-width:600px}
+.panel h2{margin:0 0 6px;font-size:19px}
+.panel h3{margin:18px 0 4px;font-size:16px}
+.panel p{margin:0 0 12px;color:var(--muted);font-size:15px;line-height:1.45}
+.panel p.err{margin:10px 0 0;color:var(--accent)}
+.panel a{color:var(--blue)}
+.f{display:flex;gap:8px}
+.panel input{flex:1;min-width:0;background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:12px;font-size:17px;outline:none;user-select:text;-webkit-user-select:text}
+.panel input:focus{border-color:var(--accent)}
+.btn{background:var(--accent);color:#1b0d07;border-radius:12px;padding:12px 18px;font-weight:700;font-size:16px}
+.btn.alt{background:var(--line);color:var(--text)}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+#dim{position:fixed;inset:0;background:#000;opacity:0;pointer-events:none;transition:opacity 1s;z-index:8}
+#dim.on{opacity:.72}
+#toast{position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom) + 14px);transform:translate(-50%,200%);background:var(--text);color:#111;padding:10px 16px;border-radius:99px;font-weight:700;font-size:15px;transition:transform .25s;z-index:9;white-space:nowrap}
+#toast.on{transform:translate(-50%,0)}
+@media (orientation:portrait){
+  #pano{grid-template-columns:1fr;grid-template-rows:auto 310px 1fr;gap:14px}
+  #clock{font-size:24vw}
+  .next{margin-top:12px}
+}
+@media (prefers-reduced-motion:reduce){#toast,#dim{transition:none}}
+</style>
+</head>
+<body>
+<main id="pano" hidden>
+  <section class="left">
+    <div id="clock"></div><div id="date"></div>
+    <div class="next" id="next"></div>
+    <div class="foot"><span id="foot"></span><button id="gear" aria-label="Ayarlar">⚙︎</button></div>
+  </section>
+  <section class="cal">
+    <div class="calhead"><button id="prev" aria-label="Önceki ay">‹</button><b id="month"></b><button id="nextM" aria-label="Sonraki ay">›</button></div>
+    <div class="grid" id="grid"></div>
+  </section>
+  <section class="day">
+    <div class="dayhead"><b id="dayTitle"></b><button id="addBtn" aria-label="Görev ekle">+</button></div>
+    <div id="list"></div>
+  </section>
+</main>
+<div class="over" id="over" hidden><div class="panel" id="panel"></div></div>
+<div id="dim"></div><div id="toast"></div>
+<script src="sync.js"></script>
+<script>
+(() => {
+const M = MSync, KEY = 'motive-pano-v1', $ = s => document.querySelector(s);
+const { pad, dkey, addDays } = M, today = () => dkey();
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+// P: code, v/at (telefonun son durumu), base (o durum), srv (sunucuda bekleyen işlemler), queue (gönderilemeyenler), ev (takvim önbelleği)
+let P; try { P = JSON.parse(localStorage.getItem(KEY) || '{}'); } catch (e) { P = {}; }
+P.srv ||= []; P.queue ||= []; P.ev ||= {}; P.dim ??= true;
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify(P)); } catch (e) {} };
+const firstOf = d => new Date(d.getFullYear(), d.getMonth(), 1);
+let V = null, sel = today(), calM = firstOf(new Date()), online = true, gone = false, calErr = '', lastTouch = 0, shown = today();
+let tT; function toast(m) { $('#toast').textContent = m; $('#toast').classList.add('on'); clearTimeout(tT); tT = setTimeout(() => $('#toast').classList.remove('on'), 2200); }
+
+// ---------- durum: telefonun son hali + burada yapılıp telefona henüz işlenmemiş işlemler ----------
+function pending() { const seen = new Set((P.base && P.base.sync && P.base.sync.applied) || []); return [...P.srv, ...P.queue].filter(o => o.id && !seen.has(o.id) && seen.add(o.id)); }
+function rebuild() {
+  if (!P.base) { V = null; return; }
+  V = JSON.parse(JSON.stringify(P.base));
+  for (const o of pending()) try { M.applyOp(V, o); } catch (e) {}
+}
+let busy = null, again = false;
+function sync() { // sıradakileri gönder, sonra oku; tek seferde bir tane
+  if (!P.code) return Promise.resolve();
+  if (busy) { again = true; return busy; }
+  const code = P.code;
+  return busy = (async () => {
+    try {
+      while (P.queue.length) { const o = P.queue[0]; await M.sendOp(code, o); if (P.code !== code) return; P.queue.shift(); P.srv.push(o); save(); }
+      const r = await M.read(code, P.v); if (P.code !== code) return;
+      if (r.state) { P.base = r.state; P.v = r.v; }
+      P.at = r.at; P.srv = r.ops.filter(o => !o.bad); online = true; gone = false; save();
+    } catch (e) { if (P.code !== code) return; if (e.status === 404) gone = true; else online = false; }
+    rebuild(); render();
+  })().finally(() => { busy = null; if (again) { again = false; sync(); } });
+}
+function act(op) {
+  P.queue.push(Object.assign({ id: M.uid(), ts: Date.now() }, op)); save(); rebuild(); render();
+  sync().then(retime);
+}
+// Panoda biten işin ısrarcı bildirimi telefona gelmesin: sunucudaki hatırlatma saatlerini güncelle
+let sentPt = '';
+async function retime() {
+  const p = P.base && P.base.push; if (!p || !online || gone) return;
+  const now = today() + 'T' + new Date().toTimeString().slice(0, 5);
+  const pt = [...new Set([...p.ppt, ...Object.keys(M.remWith(p.rem, pending()))])].filter(k => k > now).sort().slice(0, 300);
+  const sig = P.v + JSON.stringify(pt); if (sig === sentPt) return;
+  try { await M.call('/subscribe', { sub: p.sub, prefs: { ...p.prefs, pt } }); sentPt = sig; } catch (e) {}
+}
+
+// ---------- Google Takvim (Apps Script adresi) ----------
+const mKey = d => d.getFullYear() + '-' + pad(d.getMonth() + 1);
+const gridStart = m => addDays(m, -((m.getDay() + 6) % 7));
+const color = c => /^#[0-9a-f]{3,8}$/i.test(c || '') ? c : '#4a94ff';
+async function loadCal(m = calM) {
+  const url = V && V.sync && V.sync.cal;
+  if (!url) { calErr = ''; if (Object.keys(P.ev).length) { P.ev = {}; save(); render(); } return; }
+  const from = gridStart(m), to = addDays(from, 43), k = mKey(m);
+  try {
+    const u = new URL(url); u.searchParams.set('from', +from); u.searchParams.set('to', +to);
+    const j = await (await fetch(u, { cache: 'no-store' })).json(); if (!Array.isArray(j.events)) throw new Error(j.error || 'yanıt');
+    P.ev[k] = j.events; calErr = '';
+    const keep = [mKey(new Date()), mKey(calM), k]; for (const x in P.ev) if (!keep.includes(x)) delete P.ev[x];
+    save();
+  } catch (e) { calErr = e.message === 'anahtar' ? 'Takvim anahtarı yanlış' : 'Google Takvim alınamadı'; }
+  render();
+}
+function eventsOn(k, src = P.ev[k.slice(0, 7)] || P.ev[mKey(calM)] || []) {
+  const d = new Date(k + 'T00:00'), d0 = +d, d1 = +addDays(d, 1);
+  return src.filter(e => e.d1 ? e.d1 <= k && k < e.d2 : e.s < d1 && (e.e > d0 || (e.s === e.e && e.s >= d0))); // d2: bitişin ertesi günü
+}
+const hhmm = t => { const d = new Date(t); return pad(d.getHours()) + ':' + pad(d.getMinutes()); };
+
+// ---------- seçili günün işleri ----------
+function tasksOn(k) {
+  if (!V) return [];
+  const t = today(), out = [];
+  for (const x of V.tasks) {
+    if (x.hid) continue;
+    if (x.done ? x.doneOn !== k : k === t ? x.day > t : x.day !== k || (x.rid && k < t)) continue;
+    // önceki günden kalan rutin: aynı işin daha eski kopyası zaten listedeyse tekrar gösterme
+    if (!x.done && x.rid && x.day < t && V.tasks.some(y => y !== x && !y.done && y.from && y.text === x.text)) continue;
+    out.push({ kind: 'task', tid: x.id, rid: x.rid, text: x.text, at: x.at || '', day: x.day, done: !!x.done, late: !x.done && x.day < t, ic: x.rid || x.from === 'r' ? '🔁 ' : x.from === 'h' ? '🔥 ' : '' });
+  }
+  if (k >= t) for (const r of V.routines) if (M.routineOnKey(r, k) && !V.rskip[r.id + ':' + k] && !V.tasks.some(x => x.rid === r.id && x.day === k))
+    out.push({ kind: 'task', rid: r.id, text: r.text, at: r.at || '', day: k, done: false, ic: '🔁 ' });
+  if (k === t) for (const h of V.habits) if (!V.rskip['h' + h.id + ':' + k])
+    out.push({ kind: 'habit', hid: h.id, text: h.name, at: '', day: k, done: !!h.days[k], goal: h.goal, amt: (h.amt || {})[k] || 0, ic: h.kind === 'avoid' ? '🚫 ' : h.goal ? '💧 ' : '🔥 ' });
+  return out;
+}
+const lt = ml => (ml / 1000).toLocaleString('tr-TR', { maximumFractionDigits: 2 });
+let items = [];
+function rowHTML(x, i) {
+  if (x.kind === 'ev') return `<div class="it ${x.gone ? 'gone' : ''}"><i class="ev" style="background:${color(x.c)}"></i><div class="tx">${esc(x.text)}<small>${x.when}</small></div></div>`;
+  const sub = x.goal ? `${lt(x.amt)} / ${lt(x.goal)} L` : [x.at, x.late ? 'önceki günden' : ''].filter(Boolean).join(' · ');
+  return `<div class="it ${x.done ? 'done' : ''} ${sel !== today() ? 'ro' : ''}" data-i="${i}" role="button"><span class="chk"></span><div class="tx">${x.ic}${esc(x.text)}${sub ? `<small>${esc(sub)}</small>` : ''}</div>${x.goal && !x.done ? '<button class="wb">+bardak</button>' : ''}</div>`;
+}
+function renderList() {
+  const t = today(), now = Date.now(), d0 = +new Date(sel + 'T00:00');
+  $('#dayTitle').textContent = sel === t ? 'Bugün' : sel === dkey(addDays(new Date(), 1)) ? 'Yarın' : new Date(sel + 'T12:00').toLocaleDateString('tr-TR', { weekday: 'long', day: 'numeric', month: 'long' });
+  $('#addBtn').hidden = sel < t || !V;
+  const ev = eventsOn(sel).map(e => ({ kind: 'ev', text: e.t, c: e.c, at: e.d1 ? '' : e.s < d0 ? '00:00' : hhmm(e.s), all: !!e.d1, when: e.d1 ? 'Tüm gün' : hhmm(e.s) + '–' + hhmm(e.e), gone: !e.d1 && e.e < now }));
+  const rank = x => x.done ? 4 : x.all ? 0 : x.at && !x.late ? 1 : x.kind === 'habit' ? 3 : 2;
+  items = [...ev, ...tasksOn(sel)].sort((a, b) => rank(a) - rank(b) || a.at.localeCompare(b.at));
+  $('#list').innerHTML = items.map(rowHTML).join('')
+    || `<div class="empty">${!V ? 'Telefondan veri bekleniyor…' : sel < t ? 'Bu gün için kayıt yok.' : 'Boş bir gün.<br>+ ile görev ekleyebilirsin.'}</div>`;
+}
+$('#list').onclick = e => {
+  const el = e.target.closest('[data-i]'); if (!el) return; const x = items[+el.dataset.i], t = today();
+  if (sel !== t) return toast(sel > t ? 'O gün gelince işaretlersin' : 'Geçmiş gün sadece görüntülenir');
+  if (x.kind === 'task') return act({ t: 'task', tid: x.tid, rid: x.rid, text: x.text, day: x.day, on: t, v: !x.done });
+  if (x.goal) { // su: bardak ekle; hedef dolduysa son ekleneni geri al
+    if (!x.done) return act({ t: 'water', hid: x.hid, text: x.text, day: t, ml: 250, v: x.amt + 250 >= x.goal });
+    const last = (((V.habits.find(h => h.id === x.hid) || {}).alog || {})[t] || []).slice(-1)[0];
+    if (!last) return toast('Bunu telefondan geri alabilirsin');
+    return act({ t: 'water', hid: x.hid, text: x.text, day: t, ml: -last, v: x.amt - last >= x.goal });
+  }
+  act({ t: 'habit', hid: x.hid, text: x.text, day: t, v: !x.done });
+};
+
+// ---------- ay ----------
+const MONTHS = ['Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran', 'Temmuz', 'Ağustos', 'Eylül', 'Ekim', 'Kasım', 'Aralık'];
+function renderCal() {
+  const t = today(), src = P.ev[mKey(calM)] || []; let d = gridStart(calM), h = ['Pt', 'Sa', 'Ça', 'Pe', 'Cu', 'Ct', 'Pz'].map(w => `<span>${w}</span>`).join('');
+  $('#month').textContent = MONTHS[calM.getMonth()] + ' ' + calM.getFullYear();
+  for (let i = 0; i < 42; i++, d = addDays(d, 1)) {
+    const k = dkey(d), dots = eventsOn(k, src).map(e => color(e.c));
+    if (V && V.tasks.some(x => !x.done && !x.rid && !x.hid && x.day === k)) dots.unshift('var(--accent)');
+    h += `<button data-d="${k}" class="${d.getMonth() !== calM.getMonth() ? 'oth ' : ''}${k < t ? 'past ' : ''}${k === sel ? 'sel ' : ''}${k === t ? 'tod' : ''}">${d.getDate()}${dots.length ? `<i>${dots.slice(0, 3).map(c => `<u style="background:${c}"></u>`).join('')}</i>` : ''}</button>`;
+  }
+  $('#grid').innerHTML = h;
+}
+$('#grid').onclick = e => { const b = e.target.closest('[data-d]'); if (!b) return; sel = b.dataset.d; render(); };
+const move = n => { calM = new Date(calM.getFullYear(), calM.getMonth() + n, 1); render(); if (!P.ev[mKey(calM)]) loadCal(); };
+$('#prev').onclick = () => move(-1); $('#nextM').onclick = () => move(1);
+
+// ---------- sol sütun ----------
+const PV = [['imsak', 'İmsak'], ['gunes', 'Güneş'], ['ogle', 'Öğle'], ['ikindi', 'İkindi'], ['aksam', 'Akşam'], ['yatsi', 'Yatsı']];
+const inTxt = m => m < 60 ? `${m} dk sonra` : `${Math.floor(m / 60)} sa${m % 60 ? ` ${m % 60} dk` : ''} sonra`;
+function renderLeft() {
+  const n = new Date(), t = today(), now = hhmm(n), up = [];
+  $('#clock').textContent = now;
+  $('#date').innerHTML = `${n.toLocaleDateString('tr-TR', { weekday: 'long' })}<small>${n.toLocaleDateString('tr-TR', { day: 'numeric', month: 'long', year: 'numeric' })}</small>`;
+  for (const e of P.ev[mKey(n)] || []) if (!e.d1 && e.s > +n && e.s < +addDays(new Date(t + 'T00:00'), 2)) up.push({ at: e.s, text: e.t });
+  for (const x of tasksOn(t)) if (!x.done && !x.late && x.at > now) up.push({ at: +new Date(t + 'T' + x.at), text: x.text });
+  const x = up.sort((a, b) => a.at - b.at)[0], tom = x && dkey(new Date(x.at)) !== t;
+  $('#next').hidden = !x;
+  if (x) $('#next').innerHTML = `<small>${tom ? 'Yarın ' : ''}${hhmm(x.at)}${tom ? '' : ' · ' + inTxt(Math.ceil((x.at - n) / 60000))}</small><b>${esc(x.text)}</b>`;
+  let f = '';
+  if (gone) f = '⚠️ Bağlantı kesilmiş. Ayarlardan yeniden bağla.';
+  else if (!online) f = '⚠️ İnternet yok, son bilgiler gösteriliyor.';
+  else if (calErr) f = '⚠️ ' + calErr;
+  else if (P.at && Date.now() - P.at > 36 * 3600000) f = `Telefonda Motive ${Math.max(1, Math.floor((Date.now() - P.at) / 86400000))} gündür açılmadı.`;
+  else if (V && V.prayer.on) {
+    const v = V.prayer.days[t], p = v && PV.find(([k]) => v[k] > now), tm = V.prayer.days[dkey(addDays(n, 1))];
+    if (p) f = `🕌 ${p[1]} ${v[p[0]]}`; else if (v && tm) f = `🕌 İmsak ${tm.imsak}`;
+  }
+  $('#foot').textContent = f;
+}
+function render() { $('#pano').hidden = !P.code; if (!P.code) return; renderLeft(); renderCal(); renderList(); }
+
+// ---------- paneller ----------
+function openPanel(html) { $('#panel').innerHTML = html; $('#over').hidden = false; }
+function closePanel() { if (!P.code) return pairPanel(); $('#over').hidden = true; document.activeElement?.blur(); }
+$('#over').onclick = e => { if (e.target === $('#over') && P.code) closePanel(); };
+function pairPanel(err, typed) {
+  openPanel(`<h2>Motive Pano</h2><p>Ana telefonunda Motive → Profil → Masaüstü panosu → <b>Pano bağla</b>. Çıkan kodu buraya yaz.</p>
+    <form class="f" id="pf"><input id="pc" placeholder="XXXX-XXXX-XXXX-XXXX" aria-label="Eşleştirme kodu" autocapitalize="characters" autocorrect="off" autocomplete="off" spellcheck="false"><button class="btn">Bağlan</button></form>${err ? `<p class="err">${err}</p>` : ''}`);
+  if (typed) $('#pc').value = typed;
+  $('#pf').onsubmit = async e => {
+    e.preventDefault(); const raw = $('#pc').value, code = M.normCode(raw);
+    if (!code) return pairPanel('Kod 16 karakterdir ve içinde 0, 1, I, L, O bulunmaz. Yanlış okunan bir karakter olabilir.', raw);
+    try {
+      const r = await M.read(code, '');
+      P = { code, v: r.v, at: r.at, base: r.state, srv: r.ops.filter(o => !o.bad), queue: [], ev: {}, dim: true };
+      online = true; gone = false; save(); rebuild(); closePanel(); render(); loadCal(); keepAwake(); toast('Bağlandı ✓');
+    } catch (x) { pairPanel(x.status === 404 ? 'Bu kodla bir telefon bulunamadı. Telefonda Motive’i açıp kodu kontrol et.' : 'Bağlanılamadı. İnterneti kontrol edip tekrar dene.', raw); }
+  };
+}
+$('#addBtn').onclick = () => {
+  const day = sel; openPanel(`<h2>${esc($('#dayTitle').textContent)}: yeni görev</h2><form class="f" id="af"><input id="ai" placeholder="Örn. 15:30 doktor" autocomplete="off" enterkeyhint="done"><button class="btn">Ekle</button></form>`);
+  $('#ai').focus();
+  $('#af').onsubmit = e => { e.preventDefault(); const v = $('#ai').value.trim().slice(0, 200); if (!v) return; const p = M.parseAt(v); act({ t: 'add', tid: M.uid(), text: p.text, at: p.at, day }); closePanel(); toast('Eklendi ✓'); };
+};
+const CAL_RE = /^https:\/\/script\.google\.com\/(?:a\/[^/]+\/)?macros\/(?:u\/\d+\/)?s\/[\w-]+\/exec$/;
+$('#gear').onclick = () => settings();
+function settings(msg) {
+  const cal = V && V.sync && V.sync.cal;
+  openPanel(`<h2>Ayarlar</h2>
+    <div class="row"><button class="btn alt" id="sd">Gece karartma (23–07): ${P.dim ? 'açık' : 'kapalı'}</button><button class="btn alt" id="sx">Bu panoyu ayır</button><button class="btn" id="sk">Kapat</button></div>
+    <h3>Google Takvim: ${cal ? 'bağlı ✓' : 'bağlı değil'}</h3>
+    <p>Bilgisayarda yapması daha kolay: bu sayfayı orada açıp aynı kodla bağlan. Bir kez yapman yeterli, buraya da gelir.</p>
+    <p>1. Scripti kopyala, <a href="https://script.google.com/home/projects/create" target="_blank" rel="noopener">script.google.com</a>’daki yeni projeye yapıştır, kaydet.<br>
+    2. Dağıt → Yeni dağıtım → Web uygulaması. Yürüten: <b>Ben</b>. Erişimi olanlar: <b>Herkes</b>.<br>
+    3. Verdiği <b>…/exec</b> adresini buraya yapıştır.</p>
+    <div class="row" style="margin:0 0 10px"><button class="btn alt" id="sc">Scripti kopyala</button>${cal ? '<button class="btn alt" id="sr">Takvimi kaldır</button>' : ''}</div>
+    <form class="f" id="cf"><input id="ci" placeholder="https://script.google.com/macros/s/…/exec" aria-label="Takvim adresi" autocomplete="off" autocapitalize="off"><button class="btn">Bağla</button></form>
+    <p class="err" id="cm">${msg || ''}</p>`);
+  const say = m => { $('#cm').textContent = m; };
+  $('#sk').onclick = closePanel;
+  $('#sd').onclick = () => { P.dim = !P.dim; save(); dim(); settings(); };
+  let sure = false;
+  $('#sx').onclick = e => { if (!sure) { sure = true; e.target.textContent = 'Emin misin? Tekrar dokun'; return; } P = { srv: [], queue: [], ev: {}, dim: true }; save(); V = null; render(); pairPanel(); };
+  $('#sc').onclick = async () => {
+    try {
+      const src = await (await fetch('takvim.gs', { cache: 'no-store' })).text();
+      P.calKey ||= (M.newCode() + M.newCode()).replace(/-/g, ''); save();
+      await navigator.clipboard.writeText(src.replace('__ANAHTAR__', P.calKey)); say('Script kopyalandı. İçinde sana özel bir anahtar var, kimseyle paylaşma.');
+    } catch (e) { say('Kopyalanamadı. Sayfayı bilgisayarda açıp tekrar dene.'); }
+  };
+  if ($('#sr')) $('#sr').onclick = () => { act({ t: 'cal', url: '' }); P.ev = {}; save(); render(); settings(); };
+  $('#cf').onsubmit = async e => {
+    e.preventDefault(); const raw = $('#ci').value.trim();
+    if (!CAL_RE.test(raw)) return say('Adres https://script.google.com/macros/s/…/exec biçiminde olmalı.');
+    if (!P.calKey) return say('Önce bu cihazda “Scripti kopyala”ya bas ve o scripti yayınla.');
+    const url = raw + '?key=' + P.calKey; say('Deneniyor…');
+    try {
+      const j = await (await fetch(`${url}&from=${Date.now()}&to=${Date.now() + 30 * 86400000}`, { cache: 'no-store' })).json();
+      if (!Array.isArray(j.events)) return say('Anahtar tutmadı. Scripti yeniden kopyalayıp yeni sürüm olarak dağıt.');
+      act({ t: 'cal', url }); settings(`✅ Bağlandı. Önümüzdeki 30 günde ${j.events.length} etkinlik var.`); loadCal();
+    } catch (x) { say('Takvime ulaşılamadı. Dağıtımda “Erişimi olanlar: Herkes” seçili mi?'); }
+  };
+}
+
+// ---------- sürekli açık ekran ----------
+let lock = null, lastMin = '';
+async function keepAwake() { try { if (!document.hidden && (!lock || lock.released)) lock = await navigator.wakeLock.request('screen'); } catch (e) {} }
+function dim() { const h = new Date().getHours(); $('#dim').classList.toggle('on', !!P.dim && !!P.code && (h >= 23 || h < 7) && Date.now() - lastTouch > 30000); }
+addEventListener('pointerdown', () => { lastTouch = Date.now(); dim(); keepAwake(); }, true);
+addEventListener('online', () => sync());
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { keepAwake(); sync().then(() => loadCal()); } });
+setInterval(() => {
+  if (!P.code) return;
+  const t = today(), m = hhmm(new Date()), idle = Date.now() - lastTouch > 60000;
+  if (shown !== t) { if (sel === shown || idle) sel = t; shown = t; calM = firstOf(new Date()); rebuild(); render(); loadCal(); }
+  else if (idle && (sel !== t || mKey(calM) !== t.slice(0, 7))) { sel = t; calM = firstOf(new Date()); render(); }
+  if (m !== lastMin) { lastMin = m; renderLeft(); if (idle) renderList(); }
+  dim();
+}, 1000);
+setInterval(() => { if (!document.hidden) sync(); }, 30000);
+setInterval(() => { if (!document.hidden) loadCal(firstOf(new Date())); }, 300000);
+
+rebuild(); render(); keepAwake();
+if (P.code) sync().then(() => loadCal()); else pairPanel();
+if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
+  const had = !!navigator.serviceWorker.controller; let re = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (had && !re) { re = true; location.reload(); } });
+  navigator.serviceWorker.register('sw.js').then(reg => setInterval(() => reg.update().catch(() => {}), 3600000)).catch(() => {});
+}
+})();
+</script>
+</body>
+</html>

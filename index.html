@@ -316,6 +316,8 @@ canvas#fx{position:fixed;inset:0;pointer-events:none;z-index:25;width:100%;heigh
       <div class="nrow"><span>⏰ Vakit çıkmadan 30 dk önce hatırlat</span><button class="tgl" id="pPre" aria-label="Vakit hatırlatma"></button></div></div>
     <p class="nstatus" id="pStatus" style="margin-top:8px"></p>
     <div class="btnrow"><button id="pRefresh">Vakitleri yenile</button></div>
+    <h2>🖥️ Masaüstü panosu</h2>
+    <div id="panoBox"></div>
     <h2>Son 7 gün</h2>
     <div class="card chart">
       <div class="legend"><span><i style="background:var(--accent)"></i>Görev</span><span><i style="background:var(--good)"></i>Odak (dk)</span></div>
@@ -329,7 +331,7 @@ canvas#fx{position:fixed;inset:0;pointer-events:none;z-index:25;width:100%;heigh
       <label>İçe aktar<input type="file" id="imp" accept="application/json" hidden></label>
     </div>
     <div class="btnrow" style="margin-top:10px"><button class="danger" id="wipe">Tüm verileri sil</button></div>
-    <p class="sub" style="margin-top:18px;text-align:center">Veriler sadece bu telefonda saklanır.</p>
+    <p class="sub" style="margin-top:18px;text-align:center" id="dataNote">Veriler sadece bu telefonda saklanır.</p>
   </section>
 </div>
 
@@ -346,6 +348,7 @@ canvas#fx{position:fixed;inset:0;pointer-events:none;z-index:25;width:100%;heigh
 <div class="modal" id="modal"><div class="box"><div class="em" id="mEm">🎉</div><h3 id="mTitle"></h3><p id="mText"></p><button class="big" id="mOk">Devam!</button></div></div>
 <canvas id="fx"></canvas>
 
+<script src="sync.js"></script>
 <script>
 (() => {
 const $ = s => document.querySelector(s);
@@ -450,7 +453,7 @@ try { S = Object.assign(defaults(), JSON.parse(localStorage.getItem(KEY)||'{}'))
 // eski kayıtlar: namaz bildirimleri ve dürtmeler varsayılan açık gelsin (bir kez)
 if(!S.notif.v2){ if(!S.notif.pr || (!S.notif.pr.on && !S.notif.pr.pre)) S.notif.pr={on:true, pre:true}; S.notif.nudge ||= 'normal'; S.notif.v2 = 1; }
 S.notif.tone ||= 'brutal';
-const save = () => { try{ localStorage.setItem(KEY, JSON.stringify(S)); }catch(e){} queueSnap(); };
+const save = () => { try{ localStorage.setItem(KEY, JSON.stringify(S)); }catch(e){} queueSnap(); queuePano(); };
 var snapT; function queueSnap(){ clearTimeout(snapT); snapT=setTimeout(writeSnap,300); }
 
 const pad = n => String(n).padStart(2,'0');
@@ -528,16 +531,7 @@ function renderTasks(){
   $('#taskList').innerHTML = list.length ? list.map(rowHTML).join('') : `<div class="empty">Henüz görev yok.<br>Bugün bitireceğin <b>tek bir şey</b> yazarak başla.</div>`;
 }
 function refreshLists(){ renderTasks(); renderPlan(); }
-// "15:30 doktor", "doktor 15.30", "saat 9 spor" → {text, at:'HH:MM'}
-function parseAt(v, at){
-  let m = v.match(/^(?:saat\s*)?([01]?\d|2[0-3])[:.]([0-5]\d)\s+(.+)$/i);
-  if(m && !/^(tl|₺|lira|kg|km|gr|dk)\b/i.test(m[3])) return {text:m[3].trim(), at:pad(+m[1])+':'+m[2]};
-  m = v.match(/^saat\s*([01]?\d|2[0-3])\s+(.+)$/i);
-  if(m) return {text:m[2].trim(), at:pad(+m[1])+':00'};
-  m = v.match(/^(.+?)\s+(?:saat\s*)?([01]?\d|2[0-3])[:.]([0-5]\d)$/i);
-  if(m && !/(tl|₺)\s*$/i.test(m[1])) return {text:m[1].trim(), at:pad(+m[2])+':'+m[3]};
-  return {text:v, at:at||''};
-}
+const parseAt = MSync.parseAt; // "15:30 doktor" → {text, at}
 const nowKey = () => { const d=new Date(); return today()+'T'+pad(d.getHours())+':'+pad(d.getMinutes()); };
 function addTask(text, day, at){ const p=parseAt(text, at); const x={id:uid(), text:p.text, done:false, day, created:Date.now()}; if(p.at) x.at=p.at; S.tasks.push(x); save();
   if(p.at) toast(day+'T'+p.at>nowKey() ? (isOn()?`⏰ ${p.at}'de hatırlatacağım`:`⏰ ${p.at} · hatırlatma için Profil → Bildirimleri aç`) : `${p.at} geçti, hatırlatma olmayacak`);
@@ -811,6 +805,75 @@ $('#nTest').onclick = async () => {
   }catch(e){ toast('Hata: '+String(e.message||e).slice(0,60)); }
 };
 
+// ---------- masaüstü panosu: şifreli eşitleme (bkz. sync.js, pano.html) ----------
+// Asıl kayıt bu telefondadır. Pano son durumu okur, yaptığı işlemleri sıraya bırakır; burada uygulanır.
+const recent = (o, n) => { const c=dkey(addDays(new Date(),-n)), r={}; for(const k in o||{}) if(k>=c) r[k]=o[k]; return r; };
+async function panoState(){
+  let sub=null; if(isOn()) try{ sub=(await getSub(false))?.toJSON()||null; }catch(e){}
+  const t=today();
+  return { tasks:S.tasks.map(({id,text,day,at,done,doneOn,rid,hid,from,created})=>({id,text,day,at,done,doneOn,rid,hid,from,created})),
+    habits:S.habits.map(h=>({id:h.id, name:h.name, kind:h.kind, goal:h.goal, days:recent(h.days,45), slips:recent(h.slips,45), amt:recent(h.amt,3), alog:recent(h.alog,3)})),
+    routines:S.routines, rskip:S.rskip, prayer:{on:S.prayer.on, place:S.prayer.place, days:recent(S.prayer.days,0)},
+    sync:{cal:S.sync.cal||'', applied:S.sync.applied||[]},
+    push:sub && {sub, prefs:prefs(), ppt:prayerPushTimes().filter(k=>k>=t), rem:reminders()} };
+}
+var panoT, panoLast='', panoPull=null;
+function queuePano(){ if(!S.sync) return; clearTimeout(panoT); panoT=setTimeout(()=>pushPano(),800); }
+async function pushPano(force){
+  clearTimeout(panoT); panoT=0; const sy=S.sync; if(!sy) return;
+  try{
+    const st=await panoState(), body=JSON.stringify(st); if(!force && body===panoLast) return;
+    const r=await MSync.putState(sy.code, st); if(S.sync!==sy) return;
+    panoLast=body; sy.v=r.v; sy.at=Date.now(); sy.err=false;
+  }catch(e){ sy.err=true; if(force) throw e; }
+  finally{ if(S.sync===sy){ try{ localStorage.setItem(KEY, JSON.stringify(S)); }catch(e){} renderPano(); } }
+}
+function panoXP(day, n, task, h){ // sessiz XP: puan işaretlendiği güne yazılır
+  S.xp=Math.max(0,S.xp+n); const l=dayLog(day); l.x=(l.x||0)+n;
+  if(task){ l.t=Math.max(0,l.t+task); S.stats.tasks=Math.max(0,S.stats.tasks+task); }
+  if(h){ const st=streakOf(h), bk=h.id+':'+day; h.best=Math.max(h.best||0,st);
+    if(st>0 && st%7===0 && !S.bonus[bk]){ S.bonus[bk]=1; S.xp+=50; l.x+=50; } }
+}
+function pullPano(){ return panoPull ||= (async()=>{
+  const sy=S.sync; if(!sy) return;
+  try{
+    const r=await MSync.read(sy.code, sy.v); if(S.sync!==sy) return;
+    sy.applied ||= []; const seen=new Set(sy.applied), ops=r.ops.filter(o=>!o.bad && o.id && !seen.has(o.id) && seen.add(o.id));
+    if(r.ops.length){
+      for(const o of ops){ try{ MSync.applyOp(S, o, panoXP); }catch(e){} sy.applied.push(o.id); }
+      sy.applied=sy.applied.slice(-600);
+      if(ops.length){ materializeRoutines(); renderAll(); checkBadges(); toast(`🖥️ Panodan ${ops.length} işlem alındı`); }
+      await pushPano(true); await MSync.ack(sy.code, r.ops.map(o=>o._k)); if(ops.length) syncPush();
+    } else pushPano();
+  }catch(e){ if(e.status===404) await pushPano(true).catch(()=>{}); else { sy.err=true; renderPano(); } }
+})().finally(()=>{ panoPull=null; }); }
+// dondurucu harcamadan önce dün panoda işaretlenenler gelsin (en fazla 4 sn bekle)
+function freezesAfterPano(){
+  if(!S.sync) return applyFreezes();
+  Promise.race([pullPano(), new Promise(r=>setTimeout(r,4000))]).then(()=>{ applyFreezes(); renderHabits(); });
+}
+document.addEventListener('visibilitychange', () => { if(document.hidden && panoT) pushPano(); });
+setInterval(() => { if(S.sync && !document.hidden) pullPano(); }, 60000);
+function renderPano(){
+  const sy=S.sync, box=$('#panoBox'); if(!box) return;
+  $('#dataNote').textContent = sy ? 'Veriler bu telefonda saklanır; panoya giden kopya uçtan uca şifrelidir.' : 'Veriler sadece bu telefonda saklanır.';
+  if(!sy){ box.innerHTML=`<p class="nstatus">Eski bir telefonu ya da tableti masanda takvim olarak kullan: saat, ay takvimi, Google Takvim ve buradaki görevlerin.</p><div class="btnrow"><button data-a="pnew">🖥️ Pano bağla</button></div>`; return; }
+  const ago=sy.at?Math.round((Date.now()-sy.at)/60000):-1;
+  box.innerHTML=`<div class="card" style="padding:16px;text-align:center"><div class="streak">Eşleştirme kodu</div><div style="font-size:21px;font-weight:800;letter-spacing:1px;margin:6px 0;user-select:text;-webkit-user-select:text">${esc(sy.code)}</div>
+    <div class="streak">Diğer cihazda <b>pano.html</b> sayfasını aç, bu kodu yaz. Kodu kimseyle paylaşma.</div></div>
+    <p class="nstatus" style="margin-top:8px">${sy.err?'⚠️ Eşitlenemedi, internet gelince tekrar denenecek.':ago<0?'Hazırlanıyor…':`✅ Son eşitleme: ${ago<1?'az önce':ago<60?ago+' dk önce':new Date(sy.at).toLocaleString('tr-TR',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})}`} · Google Takvim: ${sy.cal?'bağlı':'bağlı değil (pano ayarlarından bağlanır)'}</p>
+    <div class="btnrow"><button data-a="pcopy">Kodu kopyala</button><button data-a="plink">Pano adresini kopyala</button><button data-a="poff" class="danger">Bağlantıyı kes</button></div>`;
+}
+$('#panoBox').onclick = async e => {
+  const a=e.target.closest('[data-a]')?.dataset.a; if(!a) return;
+  const copy=async(x,m)=>{ try{ await navigator.clipboard.writeText(x); toast(m); }catch(_){ toast('Kopyalanamadı, elle yaz'); } };
+  if(a==='pcopy') return copy(S.sync.code,'Kod kopyalandı');
+  if(a==='plink') return copy(new URL('pano.html',location.href).href,'Adres kopyalandı');
+  if(a==='pnew'){ S.sync={code:MSync.newCode(), applied:[], cal:''}; panoLast=''; save(); renderPano(); try{ await pushPano(true); toast('🖥️ Pano kodu hazır'); }catch(_){ toast('İnternet yok, birazdan denenecek'); } }
+  if(a==='poff'){ if(!confirm('Pano bağlantısı kesilsin mi? Panodaki veri silinir.')) return; unpairPano(); save(); renderPano(); toast('Pano bağlantısı kesildi'); }
+};
+function unpairPano(){ const c=S.sync?.code; delete S.sync; panoLast=''; clearTimeout(panoT); if(c) MSync.wipe(c).catch(()=>{}); }
+
 // ---------- service worker için anlık özet (IndexedDB) ----------
 function idb(){ return new Promise((res,rej)=>{ const r=indexedDB.open('motive',1); r.onupgradeneeded=()=>r.result.createObjectStore('kv'); r.onsuccess=()=>res(r.result); r.onerror=()=>rej(r.error); }); }
 async function writeSnap(){
@@ -827,7 +890,7 @@ async function writeSnap(){
       pend:und.filter(x=>!isAuto(x)).slice(0,5).map(x=>x.text), pomo:d.p||0, lvl:levelOf(S.xp).lvl, xpLeft:levelOf(S.xp).need-levelOf(S.xp).cur,
       nag:nagInfo(), tone:S.notif.tone, rem:reminders(), hStreak:Math.max(0,...goodHabits().map(h=>streakOf(h))), quotes:Array.from({length:8},()=>QUOTES[Math.floor(Math.random()*QUOTES.length)])};
     const db=await idb();
-    await new Promise((res,rej)=>{ const tx=db.transaction('kv','readwrite'); tx.objectStore('kv').put(snap,'snap'); tx.oncomplete=res; tx.onerror=()=>rej(tx.error); });
+    await new Promise((res,rej)=>{ const tx=db.transaction('kv','readwrite'); tx.objectStore('kv').put(snap,'snap'); tx.objectStore('kv').put(S.sync?{code:S.sync.code, applied:S.sync.applied||[]}:null,'sync'); tx.oncomplete=res; tx.onerror=()=>rej(tx.error); });
     db.close();
   }catch(e){}
   autoSync();
@@ -1145,7 +1208,7 @@ setInterval(tick, 500);
 let hiddenAt=0;
 document.addEventListener('visibilitychange', ()=>{ if(document.hidden){ hiddenAt=Date.now(); return; }
   if(hiddenAt && Date.now()-hiddenAt>120000){ pickQuote(); pickPQuote(); save(); }
-  tick(); materializeRoutines(); applyFreezes(); renderAll(); maybeAutoSummary(); fetchPrayer(); });
+  tick(); materializeRoutines(); freezesAfterPano(); renderAll(); maybeAutoSummary(); fetchPrayer(); });
 $('#tStart').onclick = () => {
   unlockAudio();
   if(S.timer.running){ S.timer.left=leftNow(); S.timer.running=false; }
@@ -1186,23 +1249,23 @@ function checkBadges(){
   }
 }
 $('#exp').onclick = async () => {
-  const data = JSON.stringify(S,null,1), name=`motive-yedek-${today()}.json`;
+  const data = JSON.stringify({...S, sync:undefined},null,1), name=`motive-yedek-${today()}.json`;
   const file = new File([data], name, {type:'application/json'});
   if(navigator.canShare && navigator.canShare({files:[file]})){ try{ await navigator.share({files:[file], title:'Motive yedek'}); return; }catch(e){ if(e.name==='AbortError') return; } }
   const a=document.createElement('a'); a.href=URL.createObjectURL(file); a.download=name; a.click();
 };
 $('#imp').onchange = e => {
   const f=e.target.files[0]; if(!f) return; const r=new FileReader();
-  r.onload=()=>{ try{ const d=JSON.parse(r.result); if(typeof d.xp!=='number') throw 0; S=Object.assign(defaults(),d); save(); renderAll(); toast('Yedek yüklendi ✓'); }catch(_){ toast('Geçersiz yedek dosyası'); } };
+  r.onload=()=>{ try{ const d=JSON.parse(r.result); if(typeof d.xp!=='number') throw 0; const sy=S.sync; S=Object.assign(defaults(),d); delete S.sync; if(sy) S.sync=sy; save(); renderAll(); toast('Yedek yüklendi ✓'); }catch(_){ toast('Geçersiz yedek dosyası'); } };
   r.readAsText(f); e.target.value='';
 };
-$('#wipe').onclick = () => { if(confirm('Tüm görevler, alışkanlıklar ve XP silinecek. Emin misin?')){ S=defaults(); save(); renderAll(); toast('Sıfırlandı'); } };
+$('#wipe').onclick = () => { if(confirm('Tüm görevler, alışkanlıklar ve XP silinecek. Emin misin?')){ unpairPano(); S=defaults(); save(); renderAll(); toast('Sıfırlandı'); } };
 
 // ---------- tabs ----------
 function goTab(v){
   document.querySelectorAll('nav button').forEach(x=>x.classList.toggle('on', x.dataset.v===v));
   document.querySelectorAll('.view').forEach(x=>x.classList.toggle('on', x.id==='v-'+v));
-  if(v==='me'){ renderMe(); renderNotif(); renderPrayerSettings(); }
+  if(v==='me'){ renderMe(); renderPano(); renderNotif(); renderPrayerSettings(); }
   if(v==='plan') renderPlan();
   window.scrollTo(0,0);
 }
@@ -1242,7 +1305,7 @@ async function notify(title, body){
 }
 
 // ---------- init ----------
-function renderAll(){ renderTop(); showQuote(); renderTasks(); renderHabits(); renderSeg(); renderTimer(); renderStats(); renderMe(); renderPlan(); renderNotif(); renderPrayer(); }
+function renderAll(){ renderTop(); showQuote(); renderTasks(); renderHabits(); renderSeg(); renderTimer(); renderStats(); renderMe(); renderPlan(); renderNotif(); renderPrayer(); renderPano(); }
 // geçmiş: 30 günden eski tamamlanmış görevleri temizle
 const cut = dkey(addDays(new Date(),-30)); S.tasks = S.tasks.filter(t=>!t.done || t.doneOn>=cut); save();
 if(!S.waterV){ for(const h of S.habits) if(h.kind!=='avoid' && !h.goal && isWater(h.name)){ h.goal=goalFromName(h.name); h.amt ||= {}; if(h.days[dkey()]) h.amt[dkey()]=h.goal; } S.waterV=1; save(); }
@@ -1257,7 +1320,7 @@ if(!S.notif.v4){ // eskiden herkese otomatik eklenen 3 rutini kaldır (bir kez);
   }
   S.notif.v4=1; save();
 }
-pickQuote(); pickPQuote(); materializeRoutines(); applyFreezes(); renderAll(); checkBadges();
+pickQuote(); pickPQuote(); materializeRoutines(); freezesAfterPano(); renderAll(); checkBadges();
 const qs=new URLSearchParams(location.search);
 if(qs.has('ozet')){ history.replaceState(null,'',location.pathname); openSummary(); } else if(qs.get('tab')){ history.replaceState(null,'',location.pathname); goTab(qs.get('tab')); } else maybeAutoSummary();
 writeSnap(); syncPush(); fetchPrayer();
