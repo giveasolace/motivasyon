@@ -78,9 +78,11 @@
   //  {t:'task', tid, rid, text, day, on, v}  day: görevin günü, on: işaretlendiği gün
   //  {t:'habit', hid, text, day, v} · {t:'water', hid, text, day, ml, v} · {t:'add', tid, text, at, day} · {t:'cal', url}
   //  {t:'focus', day, min}: panoda biten odak turu (telefon durumunda sync.ver >= 2 ise gönderilir)
+  //  {t:'gym', day}: Antrenman uygulamasında biten antrenman (sync.ver >= 3)
   function applyOp(S, op, xp = () => {}) {
     if (op.t === 'cal') { S.sync ||= {}; S.sync.cal = op.url || ''; return true; }
     if (op.t === 'focus') { if (!(op.min > 0)) return false; xp(op.day, 25, 0, null, op.min); return true; }
+    if (op.t === 'gym') { xp(op.day, 50); return true; }
     if (op.t === 'add') {
       if (S.tasks.some(x => x.id === op.tid)) return false;
       const x = { id: op.tid, text: op.text, done: false, day: op.day, created: op.ts || Date.now() }; if (op.at) x.at = op.at;

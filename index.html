@@ -754,7 +754,7 @@ async function panoState(){
   return { tasks:S.tasks.map(({id,text,day,at,done,doneOn,rid,hid,from,created})=>({id,text,day,at,done,doneOn,rid,hid,from,created})),
     habits:S.habits.map(h=>({id:h.id, name:h.name, kind:h.kind, goal:h.goal, days:recent(h.days,45), slips:recent(h.slips,45), amt:recent(h.amt,3), alog:recent(h.alog,3)})),
     routines:S.routines, rskip:S.rskip, prayer:{on:S.prayer.on, place:S.prayer.place, days:recent(S.prayer.days,0)},
-    sync:{ver:2, cal:S.sync.cal||'', applied:S.sync.applied||[]}, // ver 2: odak turlarını tanır
+    sync:{ver:3, cal:S.sync.cal||'', applied:S.sync.applied||[]}, // ver 2: odak turlarını, 3: Antrenman uygulamasını tanır
     push:sub && {sub, prefs:prefs(), ppt:prayerPushTimes().filter(k=>k>=t), rem:reminders()} };
 }
 var panoT, panoLast='', panoPull=null;
@@ -783,7 +783,7 @@ function pullPano(){ return panoPull ||= (async()=>{
     if(r.ops.length){
       for(const o of ops){ try{ MSync.applyOp(S, o, panoXP); }catch(e){} sy.applied.push(o.id); }
       sy.applied=sy.applied.slice(-600);
-      if(ops.length){ materializeRoutines(); renderAll(); checkBadges(); toast(`🖥️ Panodan ${ops.length} işlem alındı`); }
+      if(ops.length){ materializeRoutines(); renderAll(); checkBadges(); toast(ops.every(o=>o.t==='gym') ? `💪 Antrenman işlendi: +${50*ops.length} XP` : `🖥️ Panodan ${ops.length} işlem alındı`); }
       await pushPano(true); await MSync.ack(sy.code, r.ops.map(o=>o._k)); if(ops.length) syncPush();
     } else pushPano();
   }catch(e){ if(e.status===404) await pushPano(true).catch(()=>{}); else { sy.err=true; renderPano(); } }

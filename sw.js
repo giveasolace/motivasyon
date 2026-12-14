@@ -1,12 +1,12 @@
 importScripts('sync.js');
-const CACHE = 'motive-v15';
+const CACHE = 'motive-v16';
 const FILES = ['./', 'index.html', 'manifest.webmanifest', 'sync.js', 'quotes.js', 'pano.html', 'manifest-pano.webmanifest', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting()));
 });
 self.addEventListener('activate', e => {
-  e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim()));
+  e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k.startsWith('motive-') && k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim()));
 });
 // Önce ağ, olmazsa önbellek: güncellemeler hemen gelir, internetsiz de çalışır
 self.addEventListener('fetch', e => {
