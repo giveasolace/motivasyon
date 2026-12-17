@@ -553,10 +553,10 @@ function routinesHTML(){
   return `<p class="sub">Buraya eklediğin görevler seçtiğin günlerde <b>Bugün</b> listene kendiliğinden gelir. Başına saat yazarsan (08:30 …) o saatte bildirim gelir.</p>
   <form class="add" id="rForm"><input id="rIn" placeholder="Örn: 08:30 Mailleri kontrol et" autocomplete="off" enterkeyhint="done"><button aria-label="Ekle">+</button></form>
   <div class="chips">${WD_ORDER.map(i=>`<button type="button" data-wd="${i}" class="${newWd.includes(i)?'on':''}">${WD[i]}</button>`).join('')}<span class="chipnote">${newWd.length?wdText(newWd):'Gün seçmezsen: her gün'}</span></div>
-  <div class="chips"><button type="button" data-nag="1" class="${newNag?'on':''}">😤 Yapana kadar ısrar et</button><span class="chipnote">${newNag?'İşaretleyene kadar saatte bir':'Tek hatırlatma'}</span></div>
+  <div class="chips"><button type="button" data-nag="1" class="${newNag?'on':''}">😤 Yapana kadar ısrar et</button><span class="chipnote">${newNag?'İşaretleyene kadar, sırayla':'Tek hatırlatma'}</span></div>
   <div class="card">${S.routines.length ? S.routines.map(r=>`<div class="row" data-rid="${r.id}">
      <button class="tgl ${r.on?'on':''}" data-a="ron" aria-label="Aç/Kapat"></button>
-     <div class="t">${r.at?`<span class="attag">⏰ ${r.at}</span>`:''}${esc(r.text)}<div class="streak">${wdText(r.wd)}${r.on?'':' · kapalı'}${r.at?` · <span data-a="rnag" style="color:${r.nag?'var(--accent)':'var(--muted)'};font-weight:700">${r.nag?'😤 ısrarcı · saatte bir':'tek hatırlatma (ısrar için dokun)'}</span>`:''}</div></div>
+     <div class="t">${r.at?`<span class="attag">⏰ ${r.at}</span>`:''}${esc(r.text)}<div class="streak">${wdText(r.wd)}${r.on?'':' · kapalı'}${r.at?` · <span data-a="rnag" style="color:${r.nag?'var(--accent)':'var(--muted)'};font-weight:700">${r.nag?'😤 ısrarcı · yapana kadar':'tek hatırlatma (ısrar için dokun)'}</span>`:''}</div></div>
      <button class="x" data-a="rdel" aria-label="Sil">×</button></div>`).join('') : '<div class="empty">Henüz rutin yok.<br>Her gün yaptığın işleri ekle, sen uğraşma.</div>'}</div>`;
 }
 function drawRoutines(){
@@ -574,7 +574,7 @@ function routinesClick(e){
   const b = e.target.closest('[data-a]'); if(!b) return;
   const row = b.closest('.row'); const r = row && S.routines.find(x=>x.id===row.dataset.rid); if(!r) return;
   if(b.dataset.a==='ron') r.on = !r.on;
-  if(b.dataset.a==='rnag'){ if(r.nag) delete r.nag; else r.nag=60; toast(r.nag?'😤 Yapana kadar saatte bir':'Tek hatırlatma'); }
+  if(b.dataset.a==='rnag'){ if(r.nag) delete r.nag; else r.nag=60; toast(r.nag?'😤 Yapana kadar, sırayla hatırlatırım':'Tek hatırlatma'); }
   if(b.dataset.a==='rdel'){ if(!confirm(`"${r.text}" rutini silinsin mi?`)) return; S.routines = S.routines.filter(x=>x!==r); }
   materializeRoutines(); refreshLists(); drawRoutines();
 }
@@ -673,21 +673,25 @@ const VAPID_PUBLIC = 'BDMdAzvj94MzI0-fdgNqQo2l1xFBlVZwofnCFR-s7VGeC691tq6rC4GgPy
 const NT = [['morn','☀️ Sabah planı'],['mid','🔥 Alışkanlık hatırlatma'],['sum','🌙 Günün özeti']];
 const NUDGE = {off:[], normal:[11,14,19], sik:[10,12,14,17,19,21]};
 const nudgeHours = () => (NUDGE[S.notif.nudge]||[]).filter(h=>!['morn','mid','sum'].some(k=>S.notif.on[k] && S.notif[k]===h));
-// saatli görev/rutin hatırlatmaları: önümüzdeki 8 gün, {'YYYY-MM-DDTHH:MM': [metin,...]}
-// ısrarcı hatırlatma: saatinden başlayıp her `every` dakikada bir 23:00'e kadar
-const nagKeys = (day, at, every) => { const o=[]; for(let m=hm(at); m<=23*60; m+=every) o.push(day+'T'+pad(Math.floor(m/60))+':'+pad(m%60)); return o; };
-const NAG_DAYS = 3;
-function reminders(){
-  const out={}, nk=nowKey(), t=today(), lim=dkey(addDays(new Date(),NAG_DAYS)), add=(k,x)=>{ if(k>nk && !(out[k] ||= []).includes(x)) out[k].push(x); };
-  const series = (day, at, nag) => nag && day<lim ? nagKeys(day, at, nag) : [day+'T'+at];
-  for(const x of S.tasks) if(x.at && !x.done && !x.hid && x.day>=t) for(const k of series(x.day, x.at, x.nag)) add(k, x.text);
-  for(let i=0;i<8;i++){ const d=addDays(new Date(),i), k=dkey(d);
-    for(const r of S.routines) if(r.at && routineOn(r,d) && !S.rskip[r.id+':'+k] && !S.tasks.some(x=>x.rid===r.id && x.day===k)) for(const kk of series(k, r.at, r.nag)) add(kk, r.text); }
-  // su gibi miktarlı alışkanlıklar: hedef dolana kadar 2 saatte bir (10:00–22:00)
-  for(const h of goodHabits()) if(h.goal && h.nag) for(let i=0;i<NAG_DAYS;i++){ const k=dkey(addDays(new Date(),i));
-    if(h.days[k] || S.rskip['h'+h.id+':'+k]) continue; for(const kk of nagKeys(k, h.nagFrom||'10:00', h.nag)) if(kk.slice(11)<='22:00') add(kk, h.name); }
-  return out;
+// saatli görev/rutin hatırlatmaları: önümüzdeki 8 gün, {'YYYY-MM-DDTHH:MM': [metin]}
+// Hepsi birden gelmesin: her bildirimde tek görev, sıradaki en az 1 saat sonra (bkz. sync.js planDay)
+const NAG_DAYS = 3, PLAN_KEY = 'motive-plan';
+function reminderPlan(){
+  const t=today(), now=nowKey(), lim=dkey(addDays(new Date(),NAG_DAYS)), days={};
+  const add=(day, text, at, every, until)=>(days[day] ||= []).push({text, at, every:day<lim ? every : 0, until});
+  for(const x of S.tasks) if(x.at && !x.done && !x.hid && x.day>=t) add(x.day, x.text, x.at, x.nag);
+  for(let i=0;i<8;i++){ const d=addDays(new Date(),i), k=dkey(d); days[k] ||= [];
+    for(const r of S.routines) if(r.at && routineOn(r,d) && !S.rskip[r.id+':'+k] && !S.tasks.some(x=>x.rid===r.id && x.day===k)) add(k, r.text, r.at, r.nag);
+    // su gibi miktarlı alışkanlıklar: hedef dolana kadar en sık 2 saatte bir (10:00–22:00)
+    if(i<NAG_DAYS) for(const h of goodHabits()) if(h.goal && h.nag && !h.days[k] && !S.rskip['h'+h.id+':'+k]) add(k, h.name, h.nagFrom||'10:00', h.nag, 22*60); }
+  let prev={}; try{ prev=JSON.parse(localStorage.getItem(PLAN_KEY))||{}; }catch(e){}
+  const hours=[...['morn','mid','sum'].filter(k=>S.notif.on[k]).map(k=>S.notif[k]), ...nudgeHours()].map(h=>({m:h*60, gap:30})), pr=prayerPushTimes(), plan={};
+  for(const day in days) Object.assign(plan, MSync.planDay({day, items:days[day], prev, now, fixed:hours.concat(pr.filter(k=>k.startsWith(day)).map(k=>({m:hm(k.slice(11)), gap:10})))}));
+  try{ localStorage.setItem(PLAN_KEY, JSON.stringify(plan)); }catch(e){}
+  return Object.fromEntries(Object.entries(plan).filter(([k])=>k>now).sort(([a],[b])=>a<b?-1:1));
 }
+const reminders = () => Object.fromEntries(Object.entries(reminderPlan()).map(([k,v])=>[k,[v.x]]));
+const remLevels = () => Object.fromEntries(Object.entries(reminderPlan()).map(([k,v])=>[k,v.n]));
 function nagInfo(){ const o={}; for(const r of S.routines) if(r.nag && r.at) o[r.text]={at:r.at, every:r.nag};
   for(const x of S.tasks) if(x.nag && x.at && !x.done) o[x.text]={at:x.at, every:x.nag};
   for(const h of goodHabits()) if(h.goal && h.nag) o[h.name]={at:h.nagFrom||'10:00', every:h.nag, water:1}; return o; }
@@ -710,7 +714,7 @@ function renderNotif(){
     <select data-h="${k}">${Array.from({length:24},(_,i)=>`<option value="${i}" ${S.notif[k]===i?'selected':''}>${pad(i)}:00</option>`).join('')}</select></div>`).join('')
     + `<div class="nrow"><span>⚡ Gün içi dürtme<br><small style="font-weight:500;color:var(--muted)">Bekleyen işin varsa seni yoklar</small></span><select id="nNudge">${[['off','Kapalı'],['normal','3 kez (11·14·19)'],['sik','6 kez']].map(([v,l])=>`<option value="${v}" ${S.notif.nudge===v?'selected':''}>${l}</option>`).join('')}</select></div>`
     + `<div class="nrow"><span>🗣️ Ton</span><select id="nTone">${[['brutal','Acımasız 🤬'],['kanka','Kanka 🙂']].map(([v,l])=>`<option value="${v}" ${S.notif.tone===v?'selected':''}>${l}</option>`).join('')}</select></div>`
-    + `<div class="nrow"><span style="font-weight:500;color:var(--muted);font-size:13px">⏰ Görevlere saat yazarsan (15:30 doktor) o saatte ayrıca hatırlatılır.</span></div>`;
+    + `<div class="nrow"><span style="font-weight:500;color:var(--muted);font-size:13px">⏰ Görevlere saat yazarsan (15:30 doktor) o saatte ayrıca hatırlatılır. Birden fazla iş bekliyorsa tek tek, en az 1 saat arayla gelir.</span></div>`;
 }
 function b64u(s){ s=s.replace(/-/g,'+').replace(/_/g,'/'); s+='='.repeat((4-s.length%4)%4); return Uint8Array.from(atob(s), c=>c.charCodeAt(0)); }
 async function api(path, body){
@@ -829,7 +833,7 @@ async function writeSnap(){
       pdays:{[t]:S.prayer.days[t]||null, [dkey(addDays(new Date(),1))]:S.prayer.days[dkey(addDays(new Date(),1))]||null}, pdone:Object.keys(S.prayer.done[t]||{}), pstreak:prayerStreak(), pon:S.prayer.on,
       habits:S.habits.map(h=>Object.assign({n:h.name, k:h.kind==='avoid'?'avoid':'good', d:!!h.days[t], s:streakOf(h)}, h.goal?{g:h.goal, a:wAmt(h,t)}:{})),
       pend:und.filter(x=>!isAuto(x)).slice(0,5).map(x=>x.text), pomo:d.p||0, lvl:levelOf(S.xp).lvl, xpLeft:levelOf(S.xp).need-levelOf(S.xp).cur,
-      nag:nagInfo(), tone:S.notif.tone, rem:reminders(), hStreak:Math.max(0,...goodHabits().map(h=>streakOf(h))), quotes:Array.from({length:8},()=>QUOTES[Math.floor(Math.random()*QUOTES.length)])};
+      nag:nagInfo(), tone:S.notif.tone, rem:reminders(), lvl:remLevels(), hStreak:Math.max(0,...goodHabits().map(h=>streakOf(h))), quotes:Array.from({length:8},()=>QUOTES[Math.floor(Math.random()*QUOTES.length)])};
     const db=await idb();
     await new Promise((res,rej)=>{ const tx=db.transaction('kv','readwrite'); tx.objectStore('kv').put(snap,'snap'); tx.objectStore('kv').put(S.sync?{code:S.sync.code, applied:S.sync.applied||[]}:null,'sync'); tx.oncomplete=res; tx.onerror=()=>rej(tx.error); });
     db.close();
@@ -1059,7 +1063,7 @@ function renderHabits(){
     if(h.goal){ const a=wAmt(h), pct=Math.min(100,a/h.goal*100);
       return `<div class="habit" data-id="${h.id}">
       <div class="hhead">
-        <div class="hname">${esc(h.name)}<div class="streak">💧 <b>${lt(a)}</b> / ${lt(h.goal)}${a>=h.goal?' ✓':` · ${Math.ceil((h.goal-a)/GLASS)} bardak kaldı`} · ${st?`🔥 ${st} gün seri`:'seri yok'}<br><span data-a="wnag" style="color:${h.nag?'var(--accent)':'var(--muted)'};font-weight:700">${h.nag?'😤 Dolana kadar 2 saatte bir ısrar':'Israr kapalı (açmak için dokun)'}</span></div></div>
+        <div class="hname">${esc(h.name)}<div class="streak">💧 <b>${lt(a)}</b> / ${lt(h.goal)}${a>=h.goal?' ✓':` · ${Math.ceil((h.goal-a)/GLASS)} bardak kaldı`} · ${st?`🔥 ${st} gün seri`:'seri yok'}<br><span data-a="wnag" style="color:${h.nag?'var(--accent)':'var(--muted)'};font-weight:700">${h.nag?'😤 Dolana kadar ısrar (en sık 2 saatte bir)':'Israr kapalı (açmak için dokun)'}</span></div></div>
         <button class="x" data-a="del" aria-label="Sil">×</button>
       </div><div class="wbar ${a>=h.goal?'full':''}"><i style="width:${pct}%"></i></div>
       <div class="wbtns"><button data-a="w" data-ml="${GLASS}">🥛 +1 bardak</button><button data-a="w" data-ml="${BOTTLE}">🍶 +1,5 L şişe</button><button class="minus" data-a="w" data-ml="-1" aria-label="Geri al">↩</button></div>
@@ -1086,7 +1090,7 @@ $('#habitList').onclick = $('#avoidList').onclick = e => {
   if(b.dataset.a==='del'){ if(confirm(`"${h.name}" silinsin mi?`)){ S.habits=S.habits.filter(x=>x!==h); materializeRoutines(); renderHabits(); refreshLists(); } return; }
   if(b.dataset.a==='slip') return toggleSlip(h);
   if(b.dataset.a==='w') return addWater(h, +b.dataset.ml, b);
-  if(b.dataset.a==='wnag'){ if(h.nag) delete h.nag; else { h.nag=120; h.nagFrom='10:00'; } save(); renderHabits(); return toast(h.nag?'😤 Su dolana kadar 2 saatte bir':'Su ısrarı kapalı'); }
+  if(b.dataset.a==='wnag'){ if(h.nag) delete h.nag; else { h.nag=120; h.nagFrom='10:00'; } save(); renderHabits(); return toast(h.nag?'😤 Su dolana kadar, en sık 2 saatte bir':'Su ısrarı kapalı'); }
   toggleHabit(h, b);
 };
 function toggleSlip(h){

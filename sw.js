@@ -1,5 +1,5 @@
 importScripts('sync.js');
-const CACHE = 'motive-v16';
+const CACHE = 'motive-v17';
 const FILES = ['./', 'index.html', 'manifest.webmanifest', 'sync.js', 'quotes.js', 'pano.html', 'manifest-pano.webmanifest', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
 
 self.addEventListener('install', e => {
@@ -57,17 +57,14 @@ function buildMessages(s) {
   if (s && s.rem) for (const k in s.rem) {
     const d = (now - new Date(k + ':00')) / 60000;
     if (d >= -1 && d <= 8) {
-      const at = k.slice(11), nagInfo = s.nag || {}, mins = x => { const [a, b] = x.split(':').map(Number); return a * 60 + b; };
-      // ısrarcı olanlar: kaçıncı tekrar olduğuna göre sertleşen tek bildirim
-      // su: ilerlemeyi söyleyen ayrı ısrar
-      for (const x of s.rem[k].filter(x => nagInfo[x] && nagInfo[x].water)) {
-        const h = (s.habits || []).find(h => h.n === x && h.g);
-        if (h && !(s.date === t && h.d)) out.push(waterNag(h, s.date === t ? h.a || 0 : 0, Math.max(1, Math.floor((mins(at) - mins(nagInfo[x].at)) / nagInfo[x].every) + 1), s.tone || 'brutal', now.getDate() * 24 + now.getHours(), k));
-      }
-      const nags = s.rem[k].filter(x => nagInfo[x] && !nagInfo[x].water).map(x => ({ x, lvl: Math.max(1, Math.floor((mins(at) - mins(nagInfo[x].at)) / nagInfo[x].every) + 1) }));
-      if (nags.length) out.push(nagMessage(nags, s.tone || 'brutal', at, now.getDate() * 24 + now.getHours(), k));
-      const list = s.rem[k].filter(x => !nagInfo[x]);
-      if (list.length) out.push({ title: `⏰ ${at} · ${list[0]}`, body: list.length > 1 ? `Ayrıca: ${list.slice(1).join(', ')}. Bitirince işaretle, +10 XP 💪` : pick(['Zamanı geldi! Bitirince işaretle, +10 XP 💪', 'Şimdi tam sırası. Ertelemek yok 🚀', 'Hatırlattım 🙂 Yaptıysan işaretle, seriyi büyüt 🔥'], mi + list[0].length), url: './', tag: 'rem-' + k });
+      // her bildirimde tek görev; sırayı ve kaçıncı hatırlatma olduğunu (lvl) uygulama hesaplar (sync.js planDay)
+      const at = k.slice(11), nagInfo = s.nag || {}, tone = s.tone || 'brutal', lvl = (s.lvl && s.lvl[k]) || 1, seed = now.getDate() * 24 + now.getHours();
+      const nag = s.rem[k].find(x => nagInfo[x]);
+      if (nag && nagInfo[nag].water) { // su: ilerlemeyi söyleyen ayrı ısrar
+        const h = (s.habits || []).find(h => h.n === nag && h.g);
+        if (h && !(s.date === t && h.d)) out.push(waterNag(h, s.date === t ? h.a || 0 : 0, lvl, tone, seed, k));
+      } else if (nag) out.push(nagMessage(nag, lvl, tone, seed, k));
+      s.rem[k].filter(x => !nagInfo[x]).forEach((x, i) => out.push({ title: `⏰ ${at} · ${x}`, body: pick(['Zamanı geldi! Bitirince işaretle, +10 XP 💪', 'Şimdi tam sırası. Ertelemek yok 🚀', 'Hatırlattım 🙂 Yaptıysan işaretle, seriyi büyüt 🔥'], mi + x.length), url: './', tag: 'rem-' + k + (i ? '-' + i : '') }));
     }
   }
   const p = prayerMessage(s, now, t);
@@ -136,7 +133,7 @@ const NAG_TONE = {
     t: [x => `${x.e} ${x.x}`, x => `👀 «${x.x}» hâlâ yapılmadı`, x => `😤 Oğlum, «${x.x}»!`, x => `🤬 ${x.lvl}. kez söylüyorum amk`,
         x => `🔥 Hâlâ mı lan?! (${x.lvl}. uyarı)`, x => `💀 ${x.lvl}. uyarı: «${x.x}»`, x => `🤡 Bahane üretme: «${x.x}»`],
     b: [['Saati geldi. Kalk, hallet. 10 saniye sürüyor.', 'Hadi şampiyon, şimdi yap şunu.'],
-        ['Bir saattir bekliyorum lan.', 'Görmezden gelme, gördüğünü biliyorum.'],
+        ['Hâlâ bekliyorum lan.', 'Görmezden gelme, gördüğünü biliyorum.'],
         ['Hedeflerin büyük ama bu kadarını yapamıyorsun. Ayıp lan.', 'Telefon elinde, bunu yapmıyorsun. Hadi ya.'],
         ['Yapmadan susmayacağım. Kalk.', 'Kalk ve yap. Şimdi.'],
         ['Ben bıkmam, sen bıkarsın.', 'Bunu yapamayan adam o hedeflere nasıl ulaşacak? Kalk amk.', 'Gün bitiyor, sen hâlâ yatıyorsun. Yazık lan.']],
@@ -145,26 +142,22 @@ const NAG_TONE = {
   kanka: {
     t: [x => `${x.e} ${x.x}`, x => `👀 «${x.x}» hâlâ bekliyor`, x => `🙃 Hadi ama, «${x.x}»!`, x => `🙏 ${x.lvl}. kez hatırlatıyorum`, x => `😄 Vazgeçmem: «${x.x}» (${x.lvl}. hatırlatma)`],
     b: [['Zamanı geldi, hadi hallet 💪', 'Şimdi yaparsan aklında kalmaz 🙂'],
-        ['Bir saat oldu, unutmuş olabilir misin? 🙂', 'Küçük bir iş, hemen biter.'],
+        ['Hâlâ duruyor, unutmuş olabilir misin? 🙂', 'Küçük bir iş, hemen biter.'],
         ['Hadi kanka, 1 dakikanı al.', 'Hedeflerine bir adım daha 🚀'],
         ['Yapana kadar hatırlatacağım 🙂'],
         ['Bugün bitmeden yapalım, söz mü? 🤝']],
     end: ' Yaptıysan işaretle 🙂',
   },
 };
-function nagMessage(items, tone, at, seed, key) {
+function nagMessage(x, lvl, tone, seed, key) {
   const T = NAG_TONE[tone] || NAG_TONE.brutal;
-  const main = items.slice().sort((a, b) => b.lvl - a.lvl)[0];
-  const topic = NAG_TOPIC.find(c => c.re.test(main.x));
-  main.e = topic ? topic.e : '⏰';
+  const topic = NAG_TOPIC.find(c => c.re.test(x)), main = { x, lvl, e: topic ? topic.e : '⏰' };
   const li = Math.min(main.lvl, T.t.length) - 1;
   const title = main.lvl >= T.t.length ? pick(T.t.slice(T.b.length - 1), seed)(main) : T.t[li](main);
   // 2. ve 3. tekrarda konuya özel laf, diğerlerinde genel
   const topicLines = topic && (tone === 'kanka' ? topic.k : topic.b);
   let body = (topicLines && (main.lvl === 2 || main.lvl === 3)) ? pick(topicLines, seed) : pick(T.b[Math.min(main.lvl, T.b.length) - 1], seed);
   if (main.lvl >= 4) body = `«${main.x}». ` + body;
-  const others = items.filter(x => x !== main).map(x => `«${x.x}»`);
-  if (others.length) body += ` Ayrıca ${others.join(', ')} de bekliyor.`;
   return { title, body: body + T.end, url: './', tag: 'nag-' + key };
 }
 
@@ -172,7 +165,7 @@ function waterNag(h, a, lvl, tone, seed, key) {
   const left = Math.max(1, Math.ceil((h.g - a) / 250)), p = `${L(a)} / ${L(h.g)}`;
   const B = [
     [`💧 Su vakti · ${p}`, ['Bir bardak iç, 30 saniye sürer.', 'Şişeyi yanına al, yudum yudum.']],
-    [`👀 Su hâlâ ${p}`, [`${left} bardak kaldı lan. Şişeyi yanına al.`, 'İki saattir bir yudum mu içmedin?']],
+    [`👀 Su hâlâ ${p}`, [`${left} bardak kaldı lan. Şişeyi yanına al.`, 'Hâlâ bir yudum mu içmedin?']],
     [`😤 Oğlum su iç! (${p})`, [`Böbreklerin sana küsecek. ${left} bardak kaldı.`, 'Baş ağrısı, yorgunluk… sebebi belli. İç şunu.']],
     [`🤬 ${lvl}. kez: SU amk`, [`Gün bitiyor, ${p}'de kaldın. Kalk bir şişe dik.`, `${left} bardak. Bahane yok. Şimdi.`]],
   ];

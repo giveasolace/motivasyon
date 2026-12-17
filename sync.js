@@ -133,5 +133,43 @@
     return out;
   }
 
-  root.MSync = { URL: URL_, pad, dkey, addDays, uid, newCode, normCode, call, read, putState, sendOp, ack, wipe, routineOnKey, parseAt, applyOp, remWith };
+  // Bir günün görev hatırlatmalarını sıraya dizer: her bildirimde tek görev, sıradaki en az QUEUE_GAP dk sonra.
+  //  items: [{text, at:'HH:MM', every?, until?}]  every varsa yapılana kadar tekrarlar (until: son dakika), yoksa tek seferlik
+  //  fixed: [{m, gap}] sıradakilerin uzak duracağı diğer bildirimler (günün dakikası)
+  //  prev: önceki plan, now: 'YYYY-MM-DDTHH:MM'. prev'in now'a kadarki kısmı gönderilmiş sayılır; sıra oradan sürer
+  // → {'YYYY-MM-DDTHH:MM': {x: metin, n: kaçıncı hatırlatma, g: ardından bırakılacak boşluk}} (geçmiş kısım dahil)
+  const QUEUE_GAP = 60, EXACT_GAP = 30, DAY_END = 23 * 60 + 55;
+  function planDay({ day, items, fixed = [], prev = {}, now = '' }) {
+    const min = s => +s.slice(0, 2) * 60 + +s.slice(3, 5), key = m => day + 'T' + pad(Math.floor(m / 60)) + ':' + pad(m % 60);
+    const nowM = now.slice(0, 10) === day ? min(now.slice(11)) : now.slice(0, 10) > day ? 1440 : -1;
+    const out = {}, sent = {}, used = []; // sent: metin → {n, m}
+    const put = (m, x, g) => { const n = ((sent[x] || {}).n || 0) + 1; sent[x] = { n, m }; out[key(m)] = { x, n, g }; used.push({ m, g }); };
+    const old = Object.keys(prev).filter(k => k.slice(0, 10) === day).sort().map(k => ({ m: min(k.slice(11)), ...prev[k] }));
+    for (const o of old) if (o.m <= nowM) put(o.m, o.x, o.g);
+    const ahead = old.filter(o => o.m > nowM), next = Math.min(nowM + EXACT_GAP, ...ahead.filter(o => o.g === QUEUE_GAP).map(o => o.m));
+
+    const queue = [], exact = {}, seen = new Set();
+    for (const it of items) {
+      const at = min(it.at), id = it.every ? it.text : it.text + '|' + at; if (seen.has(id)) continue; seen.add(id);
+      const q = { x: it.text, at, every: it.every || 0, until: it.every ? it.until || 23 * 60 : DAY_END, from: at > nowM ? at : next };
+      if (it.every) queue.push(q);
+      else if (at > nowM) (exact[at] ||= []).push(q);
+      else if (!(sent[q.x] && sent[q.x].m >= at) && ahead.some(o => o.x === q.x)) queue.push(q); // sırası gelmeden saati geçmiş
+    }
+    const exacts = Object.entries(exact).map(([m, l]) => { queue.push(...l.slice(1)); return { m: +m, x: l[0].x, g: l.length > 1 ? QUEUE_GAP : EXACT_GAP }; });
+    const free = m => fixed.every(f => Math.abs(m - f.m) >= f.gap) && used.every(u => m >= u.m + u.g) && exacts.every(e => m > e.m ? m >= e.m + e.g : m <= e.m - EXACT_GAP);
+    const lastOf = q => !q.every ? -2 : sent[q.x] ? sent[q.x].m : -1; // önce tek seferlikler, sonra hiç hatırlatılmamış olanlar
+    for (let m = nowM + 1; m <= DAY_END; m++) {
+      if (!queue.length || !free(m)) continue;
+      const q = queue.filter(q => m >= q.from && m <= q.until && (lastOf(q) < 0 || m >= lastOf(q) + q.every)).sort((a, b) => lastOf(a) - lastOf(b) || a.at - b.at)[0];
+      if (!q) continue;
+      put(m, q.x, QUEUE_GAP);
+      if (!q.every) queue.splice(queue.indexOf(q), 1);
+    }
+    for (const e of exacts) put(e.m, e.x, e.g);
+    for (const q of queue) if (!q.every) { let m = Math.max(q.at, nowM + 1); while (m < 1440 && out[key(m)]) m++; if (m < 1440) put(m, q.x, QUEUE_GAP); } // gün doldu: yine de kaybolmasın
+    return out;
+  }
+
+  root.MSync = { URL: URL_, pad, dkey, addDays, uid, newCode, normCode, call, read, putState, sendOp, ack, wipe, routineOnKey, parseAt, applyOp, remWith, planDay };
 })(self);
